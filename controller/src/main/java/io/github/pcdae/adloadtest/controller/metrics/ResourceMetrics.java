@@ -23,6 +23,7 @@ import jakarta.inject.Singleton;
  *
  * <p>Windows DCs: performance counters served by Telegraf on each DC (job {@code dc}, label {@code host}).
  * Docker lab: the Samba container's CPU and memory from Telegraf's Docker input (job {@code docker}).
+ * Kubernetes: the Samba container's CPU and working set from cAdvisor (job {@code cadvisor}, label {@code pod}).
  * Workers: the load generators' JVM process CPU and heap (job {@code workers}).
  */
 @Singleton
@@ -33,6 +34,7 @@ public class ResourceMetrics {
     }
 
     private static final String DOCKER_DC = "container_name=~\".*-dc[0-9].*\"";
+    private static final String CADVISOR_DC = "job=\"cadvisor\",container=\"samba\"";
 
     static final List<Metric> METRICS = List.of(
             dc("CPU", "percent", "avg", "win_cpu_Percent_Processor_Time"),
@@ -53,6 +55,10 @@ public class ResourceMetrics {
                     "avg by (container_name) (avg_over_time(docker_container_cpu_usage_percent{cpu=\"cpu-total\"," + DOCKER_DC + "}[$W]))"),
             new Metric(RunResourceMetric.DC, "Memory", "bytes", "container_name",
                     "max by (container_name) (max_over_time(docker_container_mem_usage{" + DOCKER_DC + "}[$W]))"),
+            new Metric(RunResourceMetric.DC, "CPU", "percent", "pod",
+                    "sum by (pod) (rate(container_cpu_usage_seconds_total{" + CADVISOR_DC + "}[$W])) * 100"),
+            new Metric(RunResourceMetric.DC, "Memory", "bytes", "pod",
+                    "max by (pod) (max_over_time(container_memory_working_set_bytes{" + CADVISOR_DC + "}[$W]))"),
             new Metric(RunResourceMetric.WORKER, "CPU", "cores", "instance",
                     "sum by (instance) (increase(process_cpu_seconds_total{job=\"workers\"}[$W])) / $SECONDS"),
             new Metric(RunResourceMetric.WORKER, "Heap used", "bytes", "instance",

@@ -167,7 +167,7 @@ To measure the impact of a security agent (or any other change) on the DCs, run 
 For each DC it shows resource use over each run's steady state (after ramp-up):
 
 - **On Windows DCs:** CPU, LSASS CPU and working set, available memory, LDAP binds, searches and bind time, Kerberos and NTLM authentications, ATQ latency and queue, and Netlogon semaphore waiters and timeouts.
-- **In the Docker lab:** CPU and memory of the Samba container.
+- **For the Samba DC:** CPU and memory of its container, from Telegraf in the Docker lab and from the kubelets' cAdvisor in Kubernetes.
 
 Run start and end appear as annotations on the Grafana dashboard, titled with the run id and label, and the comparison links to each run's time window. For a fair comparison, keep the threads, rate, attempts and target DCs the same across both runs.
 

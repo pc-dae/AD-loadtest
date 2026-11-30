@@ -100,7 +100,7 @@ export default function CompareRuns({ runs, dashboardBase }: { runs: Run[]; dash
           </div>
           <h3>Domain controllers and load generators <span className="muted small">(steady state, after ramp-up)</span></h3>
           {data.resources.length === 0
-            ? <p className="muted small">No resource metrics were recorded for these runs. They come from Prometheus when each run ends: Telegraf on Windows DCs, the Samba container in the Docker lab, and the load generators' JVMs.</p>
+            ? <p className="muted small">No resource metrics were recorded for these runs. They come from Prometheus when each run ends: Telegraf on Windows DCs, the Samba container (Docker lab or Kubernetes), and the load generators' JVMs.</p>
             : (
               <div className="table-wrap">
                 <table>

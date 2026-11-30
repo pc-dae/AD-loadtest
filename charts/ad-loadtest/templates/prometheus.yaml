@@ -36,6 +36,9 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/prometheus-config.yaml") . | sha256sum }}
     spec:
+      {{- if .Values.samba.enabled }}
+      serviceAccountName: {{ .Release.Name }}-prometheus
+      {{- end }}
       securityContext: { fsGroup: 65534 }
       initContainers:
         # The DC list can come from a secret (Terraform's dc_ips), so the scrape targets are written here.

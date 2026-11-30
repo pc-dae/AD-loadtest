@@ -1730,7 +1730,7 @@
     {
       "id": 18,
       "type": "row",
-      "title": "Domain controller (container, Docker lab)",
+      "title": "Domain controller (Samba container)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1762,7 +1762,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(docker_container_cpu_usage_percent{container_name=~\".*-dc[0-9].*\",cpu=\"cpu-total\"})",
+          "expr": "sum(docker_container_cpu_usage_percent{container_name=~\".*-dc[0-9].*\",cpu=\"cpu-total\"}) or sum(rate(container_cpu_usage_seconds_total{job=\"cadvisor\",container=\"samba\"}[$__rate_interval])) * 100",
           "legendFormat": "Samba DC",
           "instant": false,
           "range": true,
@@ -1812,7 +1812,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "Memory of the Samba DC container (working set in Kubernetes).",
       "targets": [
         {
           "refId": "A",
@@ -1820,7 +1820,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(docker_container_mem_usage{container_name=~\".*-dc[0-9].*\"})",
+          "expr": "sum(docker_container_mem_usage{container_name=~\".*-dc[0-9].*\"}) or sum(container_memory_working_set_bytes{job=\"cadvisor\",container=\"samba\"})",
           "legendFormat": "Samba DC",
           "instant": false,
           "range": true,

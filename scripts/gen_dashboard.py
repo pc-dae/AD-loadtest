@@ -159,13 +159,18 @@ panels = [
           [{"expr": "sum by (instance) (jvm_memory_used_bytes{job=\"workers\",area=\"heap\"})", "legend": "{{instance}}"}],
           unit="bytes", desc="JVM heap in use on each load generator."),
 
-    row("Domain controller (container, Docker lab)", 48),
+    # Telegraf's Docker input in the Docker lab, cAdvisor in Kubernetes.
+    row("Domain controller (Samba container)", 48),
     single(panel("DC CPU", "timeseries", {"h": 8, "w": 12, "x": 0, "y": 49},
-                 [{"expr": "sum(docker_container_cpu_usage_percent{container_name=~\".*-dc[0-9].*\",cpu=\"cpu-total\"})", "legend": "Samba DC"}],
+                 [{"expr": "sum(docker_container_cpu_usage_percent{container_name=~\".*-dc[0-9].*\",cpu=\"cpu-total\"})"
+                           f" or sum(rate(container_cpu_usage_seconds_total{{job=\"cadvisor\",container=\"samba\"}}[{RATE}])) * 100",
+                   "legend": "Samba DC"}],
                  unit="percent", desc="CPU of the Samba DC container (100% = one core).")),
     single(panel("DC memory", "timeseries", {"h": 8, "w": 12, "x": 12, "y": 49},
-                 [{"expr": "sum(docker_container_mem_usage{container_name=~\".*-dc[0-9].*\"})", "legend": "Samba DC"}],
-                 unit="bytes")),
+                 [{"expr": "sum(docker_container_mem_usage{container_name=~\".*-dc[0-9].*\"})"
+                           " or sum(container_memory_working_set_bytes{job=\"cadvisor\",container=\"samba\"})",
+                   "legend": "Samba DC"}],
+                 unit="bytes", desc="Memory of the Samba DC container (working set in Kubernetes).")),
 ]
 
 
