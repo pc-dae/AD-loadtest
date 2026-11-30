@@ -27,6 +27,19 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end }}
 
+{{- define "adlt.postgresSecret" -}}
+{{- .Values.postgres.existingSecret | default (printf "%s-postgres" .Release.Name) -}}
+{{- end }}
+
+{{/* JDBC URL of the in-chart PostgreSQL, or postgres.externalUrl. */}}
+{{- define "adlt.databaseUrl" -}}
+{{- if .Values.postgres.enabled -}}
+jdbc:postgresql://{{ .Release.Name }}-postgres:5432/{{ .Values.postgres.database }}
+{{- else -}}
+{{ required "Set postgres.externalUrl when postgres.enabled is false" .Values.postgres.externalUrl }}
+{{- end -}}
+{{- end }}
+
 {{- define "adlt.storageClass" -}}
 {{- if . }}
 storageClassName: {{ . }}

@@ -16,15 +16,15 @@ COMPOSE := docker compose
 build: ## Build the samplers and controller locally (the Docker image also builds them)
 	mvn -B -q package
 
-up: ## Start the Samba AD DC, InfluxDB, Grafana, Telegraf and the web controller
-	$(COMPOSE) up -d --build dc1 influxdb grafana telegraf controller
+up: ## Start the Samba AD DC, PostgreSQL, Prometheus, Grafana, Telegraf and the web controller
+	$(COMPOSE) up -d --build dc1 postgres prometheus grafana telegraf controller
 	@echo "Waiting for the domain controller..."
 	@until [ "$$(docker inspect -f '{{.State.Health.Status}}' ad-loadtest-dc1-1)" = healthy ]; do sleep 3; done
 	@echo "Lab ready. Web UI: http://localhost:8080  Dashboard: http://localhost:3000/d/ad-loadtest"
 
 up-distributed: ## As up, plus two JMeter servers as load generators for the web controller
 	$(COMPOSE) --profile distributed build controller
-	REMOTE_HOSTS=gen1,gen2 $(COMPOSE) --profile distributed up -d dc1 influxdb grafana telegraf gen1 gen2 controller
+	REMOTE_HOSTS=gen1,gen2 $(COMPOSE) --profile distributed up -d dc1 postgres prometheus grafana telegraf gen1 gen2 controller
 	@echo "Web UI: http://localhost:8080 (runs are spread over gen1 and gen2)"
 
 ui: ## Open the web front end
@@ -32,7 +32,7 @@ ui: ## Open the web front end
 
 test: ## Run the JMeter plan headless from the command line; results and HTML report in results/<run id>
 	$(COMPOSE) build controller
-	$(COMPOSE) run --rm jmeter -n -t /config/ad-auth.jmx -q /config/$(PROPS) \
+	$(COMPOSE) run --rm --use-aliases jmeter -n -t /config/ad-auth.jmx -q /config/$(PROPS) \
 	  -Jduration=$(DURATION) -Jrampup=$(RAMPUP) \
 	  -Jldap.threads=$(LDAP_THREADS) -Jkerberos.threads=$(KERBEROS_THREADS) -Jntlm.threads=$(NTLM_THREADS) \
 	  $(EXTRA) \

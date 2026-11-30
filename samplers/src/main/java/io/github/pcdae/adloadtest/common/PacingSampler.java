@@ -11,6 +11,8 @@ import org.apache.jmeter.samplers.SampleResult;
 import org.apache.jmeter.threads.JMeterContext.TestLogicalAction;
 import org.apache.jmeter.threads.JMeterContextService;
 
+import io.github.pcdae.adloadtest.metrics.WorkerMetrics;
+
 /**
  * First step of every iteration (one login attempt) in a protocol's thread group. It records nothing,
  * it only shapes the load:
@@ -41,6 +43,7 @@ public class PacingSampler extends AbstractJavaSamplerClient {
 
     @Override
     public void setupTest(JavaSamplerContext ctx) {
+        WorkerMetrics.ensureStarted();
         String protocol = ctx.getParameter("protocol", "ldap");
         long testStart = JMeterContextService.getTestStartTime();
         GATES.keySet().removeIf(k -> !k.endsWith("@" + testStart));

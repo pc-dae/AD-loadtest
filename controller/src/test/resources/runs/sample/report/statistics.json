@@ -1,0 +1,8 @@
+{
+  "Total" : {"transaction" : "Total", "sampleCount" : 300, "errorCount" : 3, "errorPct" : 1.0, "meanResTime" : 20.5,
+             "medianResTime" : 15.0, "minResTime" : 1.0, "maxResTime" : 400.0, "pct1ResTime" : 40.0, "pct2ResTime" : 60.0,
+             "pct3ResTime" : 120.0, "throughput" : 10.0, "receivedKBytesPerSec" : 0.0, "sentKBytesPerSec" : 0.0},
+  "LDAP bind" : {"transaction" : "LDAP bind", "sampleCount" : 300, "errorCount" : 3, "errorPct" : 1.0, "meanResTime" : 20.5,
+                 "medianResTime" : 15.0, "minResTime" : 1.0, "maxResTime" : 400.0, "pct1ResTime" : 40.0, "pct2ResTime" : 60.0,
+                 "pct3ResTime" : 120.0, "throughput" : 10.0, "receivedKBytesPerSec" : 0.0, "sentKBytesPerSec" : 0.0}
+}

@@ -11,6 +11,7 @@ spec:
   ports:
     - { name: rmi-registry, port: 1099 }
     - { name: rmi, port: 50000 }
+    - { name: worker-metrics, port: 9271 }
 ---
 apiVersion: apps/v1
 kind: StatefulSet

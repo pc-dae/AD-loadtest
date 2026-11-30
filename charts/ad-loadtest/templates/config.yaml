@@ -30,8 +30,8 @@ data:
     rampup=10
     duration=120
     think.ms=0
-    influx.url=http://{{ .Release.Name }}-influxdb:8086/write?db=jmeter
-    app=ad-loadtest
+    prometheus.port=9270
+    worker.metrics.port=9271
     {{- range $k, $v := .Values.controller.extraProperties }}
     {{ $k }}={{ $v }}
     {{- end }}

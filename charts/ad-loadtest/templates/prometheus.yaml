@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-prometheus
+  labels: {{- include "adlt.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "adlt.selector" (dict "root" . "component" "prometheus") | nindent 4 }}
+  ports:
+    - { name: http, port: 9090 }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-prometheus
+  labels: {{- include "adlt.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- include "adlt.storageClass" .Values.prometheus.persistence.storageClass | nindent 2 }}
+  resources: { requests: { storage: {{ .Values.prometheus.persistence.size }} } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-prometheus
+  labels: {{- include "adlt.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "adlt.selector" (dict "root" . "component" "prometheus") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "adlt.labels" . | nindent 8 }}
+        app.kubernetes.io/component: prometheus
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/prometheus-config.yaml") . | sha256sum }}
+    spec:
+      securityContext: { fsGroup: 65534 }
+      initContainers:
+        # The DC list can come from a secret (Terraform's dc_ips), so the scrape targets are written here.
+        - name: dc-targets
+          image: "{{ .Values.prometheus.image.repository }}:{{ .Values.prometheus.image.tag }}"
+          command:
+            - /bin/sh
+            - -c
+            - |
+              targets=$(echo "$DC_HOSTS" | awk -v port="$METRICS_PORT" -F, '{
+                for (i = 1; i <= NF; i++) printf "%s\"%s:%s\"", (i > 1 ? ", " : ""), $i, port }')
+              echo "[{\"targets\": [$targets]}]" > /etc/prometheus/targets/dc.json
+          env:
+            - { name: METRICS_PORT, value: {{ .Values.dcMetrics.port | quote }} }
+            {{- include "adlt.dcHostsEnv" . | nindent 12 }}
+          volumeMounts:
+            - { name: targets, mountPath: /etc/prometheus/targets }
+      containers:
+        - name: prometheus
+          image: "{{ .Values.prometheus.image.repository }}:{{ .Values.prometheus.image.tag }}"
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ .Values.prometheus.retention }}
+          ports:
+            - { name: http, containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: http }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml }
+            - { name: targets, mountPath: /etc/prometheus/targets }
+            - { name: data, mountPath: /prometheus }
+          resources: {{- toYaml .Values.prometheus.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-prometheus }
+        - { name: targets, emptyDir: {} }
+        - name: data
+          persistentVolumeClaim: { claimName: {{ .Release.Name }}-prometheus }

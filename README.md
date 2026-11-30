@@ -28,32 +28,57 @@ One iteration of a protocol's thread group is one **login attempt**: LDAP bind +
 
 Each sample uses a fresh connection or context, so nothing is cached between samples and every login really reaches the DC. Failures are reported with a stable code, for example `INVALID_CREDENTIALS`, `KDC_ERR_PREAUTH_FAILED`, `NT_STATUS_C000006D` or `UNEXPECTED_AUTHORISED`, and the dashboard groups errors by that code.
 
+## Technology stack
+
+The stack follows the proposed technologies in the requirements analysis (section 6):
+
+| Component | Technology | In this repository |
+|---|---|---|
+| Backend: API and test management | Java 21 + Micronaut 4 | `controller/`: REST API, test orchestrator, run store |
+| Load testing | Apache JMeter 5.6.3 | `jmeter/ad-auth.jmx`, run locally or across JMeter servers |
+| LDAP | Java LDAP SDK (UnboundID) | `samplers/…/ldap` |
+| Kerberos | Java GSS-API / JAAS | `samplers/…/kerberos` |
+| NTLM | NTLMv2 in Java (jCIFS-ng over SMB2) | `samplers/…/ntlm`, see the note below |
+| Frontend | React 19 + TypeScript (Vite) | `controller/frontend/`, built into the controller by Maven |
+| Database | PostgreSQL 16 (Micronaut Data JDBC, Flyway) | Test configurations, run outcomes, per-transaction results, DC and worker resource use |
+| Monitoring | Prometheus + Grafana | JMeter results, load-generator CPU and memory, DC performance counters |
+| Build | Maven | One reactor build, including the React UI |
+
+The document proposes **Windows SSPI** for NTLM. This proof of concept performs a real NTLMv2 logon in Java, so the load generators run on Linux and in containers. SSPI would need Windows load-generator workers. It's the option to revisit if the client needs NTLM exactly as a Windows client sends it (for example with channel binding or Credential Guard behaviour).
+
+Micronaut 4 is used because Micronaut 5 requires Java 25, and the requirements specify Java 21.
+
 ## Architecture (local)
 
+The flow follows the requirements: User → Dashboard → Java backend → test orchestrator → load-generator workers → Active Directory → metrics → dashboard and reports.
+
 ```
- browser ──► Web controller :8080 ─┐ (or `make test` from the CLI)
-                                   │ starts         docker network "lab"
- ┌──────────────┐  LDAPS/Kerberos/SMB  ┌──────────────────────┐
- │ JMeter       │ ───────────────────► │ dc1.lab.local        │
- │ + samplers   │                      │ Samba 4 AD DC        │
- └──────┬───────┘                      │ 500 seeded users     │
-        │ Backend Listener             └──────────┬───────────┘
-        ▼                                         │ container CPU/mem
- ┌──────────────┐   ┌──────────────┐    ┌─────────┴────┐
- │ InfluxDB 1.x │◄──│ Telegraf     │◄───│ Docker API   │
- └──────┬───────┘   └──────────────┘    └──────────────┘
+ browser ──► React UI + Micronaut API :8080 ──► PostgreSQL (configurations, results)
+                     │ orchestrates JMeter (or `make test` from the CLI)
+                     ▼                                   docker network "lab"
+ ┌──────────────────────────┐  LDAPS/Kerberos/SMB  ┌──────────────────────┐
+ │ JMeter (+ gen1/gen2      │ ───────────────────► │ dc1.lab.local        │
+ │ servers) + samplers      │                      │ Samba 4 AD DC        │
+ └──────┬───────────────────┘                      └──────────┬───────────┘
+        │ :9270 results, :9271 worker JVM                     │ container CPU/mem
+        ▼                                                     ▼
+ ┌──────────────┐ scrapes            ┌──────────────────────────────┐
+ │ Prometheus   │◄───────────────────│ Telegraf (Docker) :9273      │
+ └──────┬───────┘                    └──────────────────────────────┘
         ▼
  ┌──────────────┐
  │ Grafana      │  http://localhost:3000/d/ad-loadtest
  └──────────────┘
 ```
 
+At the end of each run the controller stores the JMeter report's per-transaction statistics in PostgreSQL. It also queries Prometheus for DC and load-generator resource use over the run's steady state and stores that too. Run history and comparisons therefore come from the database, not from Prometheus retention.
+
 ## Quick start
 
 Prerequisites: Docker Desktop. Java and Maven are optional, because the JMeter image builds the samplers itself.
 
 ```bash
-make up          # build + start the DC, InfluxDB, Grafana, Telegraf and web controller (first start provisions the domain, ~1 min)
+make up          # build + start the DC, PostgreSQL, Prometheus, Grafana, Telegraf and the controller (first start provisions the domain, ~1 min)
 make ui          # open the web front end, http://localhost:8080
 make dashboard   # open Grafana directly (anonymous viewer; admin/admin to edit)
 ```
@@ -77,8 +102,9 @@ The controller exposes a small JSON API, which is also useful for scripting:
 | Endpoint | |
 |---|---|
 | `GET /api/status` | Current or last run, live stats, console tail |
-| `GET /api/runs` | Run history |
-| `POST /api/runs` | Start a run; form fields `profile, label, duration, rampup, thinkMs, authzBindAs`, per protocol (`ldap`, `kerberos`, `ntlm`, `computer`) `<p>Threads, <p>Rate, <p>Attempts`, and `badPasswordPct, badPasswordMaxPerUser, targetHosts, generators` |
+| `GET /api/runs` | Run history, from PostgreSQL |
+| `GET /api/runs/{id}` | One run with its per-transaction results and DC/worker resource use |
+| `POST /api/runs` | Start a run; JSON or form fields `profile, label, duration, rampup, thinkMs, authzBindAs`, per protocol (`ldap`, `kerberos`, `ntlm`, `computer`) `<p>Threads, <p>Rate, <p>Attempts`, and `badPasswordPct, badPasswordMaxPerUser, targetHosts, generators` |
 | `GET /api/compare?a=<run>&b=<run>` | Two finished runs side by side |
 | `POST /api/runs/stop` | Stop the current run |
 | `GET /api/profiles` | Available target profiles |
@@ -88,6 +114,8 @@ curl -X POST localhost:8080/api/runs -d 'duration=300&ldapThreads=20&kerberosThr
 # 10,000 Kerberos logins in 5 minutes (33.3/s), 5% of them with a wrong password
 curl -X POST localhost:8080/api/runs -d 'label=10k-5min&duration=330&ldapThreads=0&ntlmThreads=0&kerberosThreads=20&kerberosRate=33.4&kerberosAttempts=10000&badPasswordPct=5'
 ```
+
+To work on the UI with hot reload, run `npm install && npm run dev` in `controller/frontend` against a controller on port 8080.
 
 The controller has no authentication. It is published on loopback only, so put it behind authentication before exposing it anywhere else.
 
@@ -158,8 +186,10 @@ See that repository's README.
 
 `charts/ad-loadtest` deploys:
 
-- the web controller with JMeter
-- InfluxDB
+- the controller (Micronaut API, React UI and JMeter)
+- optionally, JMeter servers as extra load generators (`generators.replicas`)
+- PostgreSQL for test configurations and results (or an external database)
+- Prometheus, scraping the controller, the load generators and, with `dcMetrics.enabled`, the Windows DCs
 - Grafana, with the dashboard provisioned
 - optionally, the Samba DC
 
@@ -173,6 +203,9 @@ Key values:
 | `secrets.existingSecret` | lab passwords | Secret with `adminPassword` and `testUserPassword` |
 | `users.count` / `users.existingConfigMap` | `500` | Generated users CSV (same scheme as the seeding), or bring your own |
 | `controller.grafanaUrl` | `http://localhost:3000` | Browser-facing Grafana URL for the embedded dashboard |
+| `postgres.enabled` / `postgres.externalUrl` | in-chart PostgreSQL | Or a JDBC URL for a managed database (`postgres.existingSecret` holds its password) |
+| `generators.replicas` | `0` | JMeter servers to spread runs over |
+| `dcMetrics.enabled` | `false` | Scrape Telegraf on each Windows DC |
 
 The chart is deployed as an entry in the config repository's `apps.yaml`. See `local-cluster` and `target-cluster` there for the kind and EKS values.
 
@@ -240,7 +273,9 @@ Each transaction keeps a fixed colour on every panel.
 
 ```
 samplers/                                  JMeter Java samplers (ldap/, kerberos/, ntlm/)
-controller/                                Web front end: JDK HTTP server, JSON API, static UI
+controller/                                Micronaut backend: REST API, test orchestrator, PostgreSQL store (Flyway migrations in src/main/resources/db)
+controller/frontend/                       React + TypeScript UI (Vite), built into the controller jar by Maven
+samplers/…/metrics/                        Prometheus listener (live results) and worker JVM metrics
 jmeter/ad-auth.jmx                         Test plan
 jmeter/lab.properties, krb5.conf           Target configuration
 docker/samba-dc/                           Samba AD DC image, provisioning and user seeding
@@ -250,18 +285,20 @@ infra/aws/ad/                              Terraform: Windows Server domain cont
 infra/aws/flux/                            tofu-controller Terraform object and secret copy, applied from aws-ad-loadtest
 bin/                                       aws-status.sh, aws-teardown.sh
 scripts/gen_dashboard.py                   Generates the Grafana dashboard JSON
-docker/grafana/, docker/telegraf/          Compose-mode Grafana provisioning and metrics collection
+docker/grafana/, docker/prometheus/, docker/telegraf/   Compose-mode Grafana, Prometheus and container metrics
 ```
 
 ## Known limitations
 
 - **Samba is not Windows.** Latency and throughput against Samba say nothing about Windows DC capacity. The local lab proves the tooling and the test design, and the AWS phase produces the numbers that matter.
 - **A single DC on a laptop saturates early.** About 450 samples/s on an 8-core MacBook, with latency rising as threads are added beyond that. Load generator and DC also share the same CPU.
-- **Windows DC metrics are untested on real DCs.** Telegraf's counter set (`infra/aws/ad/telegraf.ps1.tftpl`) and the relay into InfluxDB were checked with a simulated DC, but not yet on Windows. The first AWS run will confirm the counter names.
+- **Windows DC metrics are untested on real DCs.** Telegraf's counter set (`infra/aws/ad/telegraf.ps1.tftpl`) and its Prometheus output were checked with a simulated DC, but not yet on Windows. The first AWS run will confirm the counter names.
+- **Dashboard percentiles are estimates.** Prometheus histograms give approximate p95/p99 values (bucket boundaries 1 ms to 30 s). The JMeter report, and the per-transaction results stored for each run, have exact percentiles.
 - **Kerberos balances per load generator, not per thread.** Java's Kerberos configuration is process-wide, so all of a generator's Kerberos traffic goes to its first DC. Use as many generators as DCs to spread Kerberos evenly. LDAP and NTLM spread per thread.
 - **The bad-password cap is per generator.** With several generators, each one counts bad attempts separately. Divide the cap by the number of generators on a domain with lockout.
 - **No DC metrics for the Samba DC in Kubernetes.** The container CPU and memory panels rely on Telegraf reading Docker, so they only populate in the Compose mode.
-- **Stack.** The controller is a dependency-free JDK HTTP server with a static JavaScript UI. Metrics go to InfluxDB and run history is kept on disk, not in Micronaut/React/PostgreSQL/Prometheus. The function is the same; changing stack would be a separate decision.
+- **NTLM is Java, not Windows SSPI.** See [Technology stack](#technology-stack).
+- **No authentication on the controller.** Publish it on loopback only (as Compose does), or put it behind an authenticating ingress.
 - **NTLM is tested over SMB**, not HTTP. Application-level NTLM/Negotiate to IIS arrives with phase 2.
 - **LDAP binds are simple binds over TLS.** SASL/GSSAPI (Kerberos-authenticated LDAP) binds are not yet implemented.
 
@@ -284,7 +321,7 @@ On first boot, each DC runs a PowerShell script (`infra/aws/ad/*.ps1.tftpl`). Th
 - **DC1** renames itself and creates the `lab.local` forest. It then installs an enterprise CA, so domain controllers enrol for the certificate LDAPS needs. Finally it disables lockout, expiry and complexity, and seeds `svc-ltapp`, `ltuser00001` to `ltuser00500` and the `LT-*` groups, using the same scheme as the Samba lab.
   It also creates 100 computer accounts (`LTPC00001$`…, `ad_computer_count`) for machine-logon tests.
 - **DC2** waits for DC1, then joins as a replica. Set `ad_dc_count: "1"` to save cost.
-- **Both** install Telegraf (version pinned and SHA-256 checked) as a service that serves the DC's performance counters on port 9273. The chart's `dc-metrics` deployment scrapes them into InfluxDB for the dashboard and run comparisons. Only the VPC can reach the port.
+- **Both** install Telegraf (version pinned and SHA-256 checked) as a service that serves the DC's performance counters on port 9273. The chart's Prometheus scrapes them for the dashboard, and the controller stores each run's averages for comparisons. Only the VPC can reach the port.
 
 Terraform generates the passwords and puts them in the outputs Secret. They're also passed in the instance user data, because the `tf-runner` role only has EC2 permissions, so there's no instance profile for Parameter Store. That's fine for a disposable lab and not for anything real. A new AMI or a script change never replaces a running DC (`ignore_changes`).
 

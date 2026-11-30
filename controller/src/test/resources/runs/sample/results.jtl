@@ -1,0 +1,4 @@
+timeStamp,elapsed,label,responseCode
+1000000,20,LDAP bind,SUCCESS
+1005000,30,LDAP bind,SUCCESS
+1030000,50,LDAP bind,SUCCESS
