@@ -2,5 +2,5 @@ apiVersion: v2
 name: ad-loadtest
 description: Active Directory LDAP, Kerberos and NTLM load testing with JMeter, a Micronaut/React controller, PostgreSQL, Prometheus and Grafana
 type: application
-version: 0.4.0
-appVersion: "0.4.0"
+version: 0.4.1
+appVersion: "0.4.1"
