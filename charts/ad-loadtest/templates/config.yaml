@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-config
+  name: {{ .Release.Name }}-target
   labels: {{- include "adlt.labels" . | nindent 4 }}
 data:
   # Target profile for this cluster; shows up in the web UI as "{{ .Release.Name }}".

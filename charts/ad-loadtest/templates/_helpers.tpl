@@ -128,7 +128,7 @@ domain was seeded with (docker/samba-dc/seed-users.py, infra/aws/ad/dc1.ps1.tftp
 
 {{- define "adlt.prepareVolumes" -}}
 - name: config-src
-  configMap: { name: {{ .Release.Name }}-config }
+  configMap: { name: {{ .Release.Name }}-target }
 - { name: config, emptyDir: {} }
 - { name: data, emptyDir: {} }
 {{- if .Values.users.existingConfigMap }}
