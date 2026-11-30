@@ -88,9 +88,10 @@ variable "metrics_port" {
 }
 
 variable "dc_ip_offset" {
-  description = "Host number of each DC's fixed private IP in its subnet, e.g. 10 gives 10.0.0.10 in the default EKS VPC"
+  # High in the subnet: EKS nodes, pods and control-plane interfaces take addresses from the bottom first.
+  description = "Host number of each DC's fixed private IP in its subnet, e.g. 4000 gives 10.0.15.160 in the default EKS VPC's /20 subnets"
   type        = number
-  default     = 10
+  default     = 4000
 }
 
 variable "windows_ami_name" {
