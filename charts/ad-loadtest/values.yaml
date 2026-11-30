@@ -55,6 +55,9 @@ samba:
     pullPolicy: IfNotPresent
   hostname: dc1
   persistence:
+    # Set false to keep the domain in emptyDir volumes, for storage without xattr and POSIX ACL support
+    # (e.g. kind on Docker Desktop for Mac). The DC re-provisions from scratch whenever its pod is recreated.
+    enabled: true
     size: 1Gi
     storageClass: ""
   resources: {}

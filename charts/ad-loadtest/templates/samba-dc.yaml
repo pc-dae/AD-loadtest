@@ -71,6 +71,11 @@ spec:
             - { name: samba-lib, mountPath: /var/lib/samba }
             - { name: samba-etc, mountPath: /etc/samba }
           resources: {{- toYaml .Values.samba.resources | nindent 12 }}
+      {{- if not .Values.samba.persistence.enabled }}
+      volumes:
+        - { name: samba-lib, emptyDir: {} }
+        - { name: samba-etc, emptyDir: {} }
+      {{- else }}
   volumeClaimTemplates:
     - metadata: { name: samba-lib }
       spec:
@@ -82,4 +87,5 @@ spec:
         accessModes: [ReadWriteOnce]
         {{- include "adlt.storageClass" .Values.samba.persistence.storageClass | nindent 8 }}
         resources: { requests: { storage: 64Mi } }
+      {{- end }}
 {{- end }}

@@ -198,6 +198,7 @@ Key values:
 | Value | Default | |
 |---|---|---|
 | `samba.enabled` | `true` | Run the lab DC in-cluster. Set `false` and `dc.host` to target real DCs |
+| `samba.persistence.enabled` | `true` | Keep the lab domain on PVCs. Set `false` to use `emptyDir` when the storage class lacks xattr and POSIX ACL support (kind on Docker Desktop for Mac); the DC re-provisions on every pod restart |
 | `dc.host` | in-cluster Samba service | DC the load generators connect to |
 | `domain.*` | `LAB.LOCAL` lab domain | Realm, NetBIOS name, UPN suffix, base DN, authorisation group, SPN |
 | `secrets.existingSecret` | lab passwords | Secret with `adminPassword` and `testUserPassword` |
