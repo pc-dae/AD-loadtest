@@ -1,10 +1,9 @@
-package io.github.pcdae.adloadtest.controller;
+package io.github.pcdae.adloadtest.controller.runs;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.regex.Pattern;
 
 /**
@@ -13,7 +12,7 @@ import java.util.regex.Pattern;
  * <p>Rates (attempts per second) and attempt totals are for the whole run; the load generators
  * divide them between themselves. {@code targetHosts}, when set, replaces the profile's DCs.
  */
-record RunRequest(String profile, String label, int duration, int rampup, int thinkMs, String authzBindAs,
+public record RunRequest(String profile, String label, int duration, int rampup, int thinkMs, String authzBindAs,
                   List<Protocol> protocols, double badPasswordPct, int badPasswordMaxPerUser,
                   String targetHosts, int generators) {
 
@@ -22,7 +21,7 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
     private static final Pattern HOSTS = Pattern.compile("[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+)*");
 
     /** Load for one protocol thread group; {@code key} is its JMeter property prefix. */
-    record Protocol(String key, String name, int threads, double rate, long attempts) {
+    public record Protocol(String key, String name, int threads, double rate, long attempts) {
     }
 
     private static final String[][] PROTOCOLS = {
@@ -30,7 +29,7 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
     };
 
     /** @param maxGenerators remote load generators available; 0 = JMeter runs in the controller */
-    static RunRequest fromForm(Map<String, String> form, int maxGenerators) {
+    public static RunRequest fromForm(Map<String, String> form, int maxGenerators) {
         String profile = form.getOrDefault("profile", "lab.properties");
         if (!PROFILE_NAME.matcher(profile).matches()) {
             throw new IllegalArgumentException("Invalid profile name");
@@ -62,7 +61,8 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
                 number(form, "badPasswordPct", 0, 0, 100, false),
                 (int) number(form, "badPasswordMaxPerUser", 0, 0, 1_000, true),
                 hosts,
-                (int) number(form, "generators", maxGenerators, maxGenerators == 0 ? 0 : 1, maxGenerators, true));
+                // Without remote load generators JMeter runs the load itself; ignore any generators field.
+                maxGenerators == 0 ? 0 : (int) number(form, "generators", maxGenerators, 1, maxGenerators, true));
         for (Protocol p : protocols) {
             if (p.threads % r.generatorCount() != 0) {
                 throw new IllegalArgumentException(p.name + " threads must be a multiple of the number of load generators ("
@@ -94,7 +94,7 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
     }
 
     /** Remote generators share the run; without any, JMeter in the controller is the one generator. */
-    int generatorCount() {
+    public int generatorCount() {
         return Math.max(1, generators);
     }
 
@@ -119,7 +119,7 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
         return p;
     }
 
-    Map<String, Object> toMap() {
+    public Map<String, Object> toMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("profile", profile);
         m.put("label", label);
@@ -137,9 +137,5 @@ record RunRequest(String profile, String label, int duration, int rampup, int th
         m.put("targetHosts", targetHosts);
         m.put("generators", generatorCount());
         return m;
-    }
-
-    void store(Properties props) {
-        toMap().forEach((k, v) -> props.setProperty(k, String.valueOf(v)));
     }
 }

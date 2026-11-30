@@ -1,0 +1,45 @@
+micronaut:
+  application:
+    name: ad-loadtest-controller
+  server:
+    port: ${PORT:8080}
+  router:
+    static-resources:
+      # React UI built into the jar by Maven (frontend/)
+      ui:
+        paths: classpath:public
+        mapping: /**
+      # JMeter HTML reports and raw results of each run
+      results:
+        paths: file:${RESULTS_DIR:/results}
+        mapping: /results/**
+
+adloadtest:
+  config-dir: ${CONFIG_DIR:/config}
+  results-dir: ${RESULTS_DIR:/results}
+  jmeter-home: ${JMETER_HOME:/opt/apache-jmeter}
+  plan: ${PLAN:ad-auth.jmx}
+  krb5-conf: ${KRB5_CONF:}
+  remote-hosts: ${REMOTE_HOSTS:}
+  rmi-hostname: ${RMI_HOSTNAME:}
+  grafana-url: ${GRAFANA_URL:`http://localhost:3000`}
+  prometheus-url: ${PROMETHEUS_URL:}
+
+datasources:
+  default:
+    url: ${DATABASE_URL:`jdbc:postgresql://localhost:5432/adloadtest`}
+    username: ${DATABASE_USER:adloadtest}
+    password: ${DATABASE_PASSWORD:adloadtest}
+    driver-class-name: org.postgresql.Driver
+    db-type: postgres
+    dialect: POSTGRES
+
+flyway:
+  datasources:
+    default:
+      enabled: true
+
+endpoints:
+  health:
+    enabled: true
+    sensitive: false

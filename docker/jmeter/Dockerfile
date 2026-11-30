@@ -1,6 +1,8 @@
 # Build context is the repository root. One image serves both the CLI runner and the web controller.
 # The jar is platform-independent: always build it natively, even for cross-platform images.
 FROM --platform=$BUILDPLATFORM maven:3-eclipse-temurin-21 AS build
+# The Node.js that Maven installs to build the React UI needs libatomic.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY pom.xml .
 COPY samplers/pom.xml samplers/
@@ -8,7 +10,11 @@ COPY controller/pom.xml controller/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline
 COPY samplers/src samplers/src
 COPY controller/src controller/src
-RUN --mount=type=cache,target=/root/.m2 mvn -B -q package
+# React UI: Maven installs Node and builds it into the controller jar.
+COPY controller/frontend/package.json controller/frontend/package-lock.json controller/frontend/
+COPY controller/frontend/index.html controller/frontend/vite.config.ts controller/frontend/tsconfig.json controller/frontend/
+COPY controller/frontend/src controller/frontend/src
+RUN --mount=type=cache,target=/root/.m2 --mount=type=cache,target=/root/.npm mvn -B -q package -DskipTests
 
 # JMeter itself is platform-independent too: download and verify it natively. Extracting under
 # QEMU emulation fails on Apple Silicon ("Cannot open: Function not implemented").
@@ -25,7 +31,8 @@ FROM eclipse-temurin:21-jre
 ENV JMETER_HOME=/opt/apache-jmeter
 COPY --from=jmeter /opt/apache-jmeter ${JMETER_HOME}
 COPY --from=build /src/samplers/target/ad-loadtest.jar ${JMETER_HOME}/lib/ext/
-# Web controller: same image, started with the "controller" entrypoint override in compose.
+# Controller (Micronaut API + React UI): same image, started with the entrypoint override in compose
+# and the Helm chart.
 COPY --from=build /src/controller/target/ad-loadtest-controller.jar /opt/ad-loadtest/controller.jar
 # Baked-in test plan so Kubernetes deployments only need to supply properties and krb5.conf.
 COPY jmeter/ad-auth.jmx /opt/ad-loadtest/plan/ad-auth.jmx

@@ -1,0 +1,21 @@
+# Docker Compose lab. The Helm chart renders its own equivalent (templates/prometheus.yaml).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Live results from the JMeter process running a test (web controller, or `make test`).
+  - job_name: jmeter
+    static_configs:
+      - targets: ["controller:9270", "jmeter:9270"]
+  # Load generators' JVM CPU and memory: JMeter in the controller, the gen1/gen2 servers, the CLI runner.
+  - job_name: workers
+    static_configs:
+      - targets: ["controller:9271", "gen1:9271", "gen2:9271", "jmeter:9271"]
+  # Container CPU and memory, including the Samba DC, from Telegraf's Docker input.
+  - job_name: docker
+    static_configs:
+      - targets: ["telegraf:9273"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

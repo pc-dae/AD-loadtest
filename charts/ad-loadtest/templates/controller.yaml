@@ -10,6 +10,9 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+    # Scraped by Prometheus: live results while a run is in progress, and the local JMeter's JVM.
+    - { name: jmeter-metrics, port: 9270, targetPort: 9270 }
+    - { name: worker-metrics, port: 9271, targetPort: 9271 }
       {{- if and (eq .Values.controller.service.type "NodePort") .Values.controller.service.nodePort }}
       nodePort: {{ .Values.controller.service.nodePort }}
       {{- end }}
@@ -45,6 +48,12 @@ spec:
     spec:
       initContainers:
         {{- include "adlt.prepare" . | nindent 8 }}
+        {{- if .Values.postgres.enabled }}
+        # Flyway migrates the schema at start-up, so wait for the database rather than crash-looping.
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          command: ["sh", "-c", "until pg_isready -h {{ .Release.Name }}-postgres -U {{ .Values.postgres.user }}; do sleep 2; done"]
+        {{- end }}
       containers:
         - name: controller
           image: "{{ .Values.controller.image.repository }}:{{ .Values.controller.image.tag }}"
@@ -57,7 +66,11 @@ spec:
             - { name: KRB5_CONF, value: /config/krb5.conf }
             - { name: GRAFANA_URL, value: {{ .Values.controller.grafanaUrl | quote }} }
             - { name: HEAP, value: {{ .Values.controller.heap | quote }} }
-            - { name: INFLUX_URL, value: "http://{{ .Release.Name }}-influxdb:8086" }
+            - { name: PROMETHEUS_URL, value: "http://{{ .Release.Name }}-prometheus:9090" }
+            - { name: DATABASE_URL, value: {{ include "adlt.databaseUrl" . | quote }} }
+            - { name: DATABASE_USER, value: {{ .Values.postgres.user | quote }} }
+            - name: DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "adlt.postgresSecret" . }}, key: password } }
             {{- if gt (int .Values.generators.replicas) 0 }}
             # Runs are spread over the generator pods, which send results back to this pod's IP.
             - { name: REMOTE_HOSTS, value: {{ include "adlt.remoteHosts" . | quote }} }
@@ -69,8 +82,12 @@ spec:
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:
-            httpGet: { path: /api/status, port: http }
+            httpGet: { path: /health, port: http }
             periodSeconds: 10
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
           volumeMounts:
             - { name: config, mountPath: /config }
             - { name: data, mountPath: /data }

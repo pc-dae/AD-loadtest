@@ -7,19 +7,13 @@ data:
   datasources.yaml: |
     apiVersion: 1
     datasources:
-      - name: JMeter
-        uid: influx-jmeter
-        type: influxdb
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
         access: proxy
-        url: http://{{ .Release.Name }}-influxdb:8086
-        jsonData: { dbName: jmeter, httpMode: GET }
+        url: http://{{ .Release.Name }}-prometheus:9090
         isDefault: true
-      - name: Telegraf
-        uid: influx-telegraf
-        type: influxdb
-        access: proxy
-        url: http://{{ .Release.Name }}-influxdb:8086
-        jsonData: { dbName: telegraf, httpMode: GET }
+        jsonData: { timeInterval: 5s }
   dashboards.yaml: |
     apiVersion: 1
     providers:

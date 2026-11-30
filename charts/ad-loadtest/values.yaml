@@ -85,22 +85,40 @@ generators:
   resources: {}
 
 # DC performance counters (CPU, LSASS, LDAP, Kerberos, NTLM/Netlogon) for the dashboard and run
-# comparisons. Each Windows DC serves them on port 9273 (Telegraf, see infra/aws/ad); this scrapes
-# the DCs in dc.hosts / dc.hostsSecretKey into InfluxDB.
+# comparisons. Each Windows DC serves them on port 9273 (Telegraf, see infra/aws/ad), and Prometheus
+# scrapes the DCs in dc.hosts / dc.hostsSecretKey.
 dcMetrics:
   enabled: false
   port: 9273
-  image:
-    repository: telegraf
-    tag: "1.40"
 
-influxdb:
+# Test configurations and results (run history). Set enabled: false and externalUrl (a JDBC URL)
+# to use a managed PostgreSQL instead.
+postgres:
+  enabled: true
   image:
-    repository: influxdb
-    tag: "1.11"
+    repository: postgres
+    tag: "16"
+  database: adloadtest
+  user: adloadtest
+  # Lab default; use existingSecret (key password) for anything real.
+  password: adloadtest
+  existingSecret: ""
+  externalUrl: ""
   persistence:
     size: 2Gi
     storageClass: ""
+  resources: {}
+
+# Live results, load-generator and DC metrics.
+prometheus:
+  image:
+    repository: prom/prometheus
+    tag: v3.16.0
+  retention: 15d
+  persistence:
+    size: 4Gi
+    storageClass: ""
+  resources: {}
 
 grafana:
   image:

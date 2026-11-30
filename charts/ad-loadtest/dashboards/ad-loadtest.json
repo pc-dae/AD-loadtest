@@ -15,29 +15,18 @@
   "templating": {
     "list": [
       {
-        "name": "application",
-        "label": "Application",
-        "type": "query",
-        "datasource": {
-          "type": "influxdb",
-          "uid": "influx-jmeter"
-        },
-        "query": "SHOW TAG VALUES FROM \"jmeter\" WITH KEY = \"application\"",
-        "refresh": 2,
-        "current": {
-          "text": "ad-loadtest",
-          "value": "ad-loadtest"
-        }
-      },
-      {
         "name": "transaction",
         "label": "Transaction",
         "type": "query",
         "datasource": {
-          "type": "influxdb",
-          "uid": "influx-jmeter"
+          "type": "prometheus",
+          "uid": "prometheus"
         },
-        "query": "SHOW TAG VALUES FROM \"jmeter\" WITH KEY = \"transaction\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal'",
+        "query": {
+          "query": "label_values(adlt_samples_total, transaction)",
+          "refId": "transactions"
+        },
+        "definition": "label_values(adlt_samples_total, transaction)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -52,15 +41,17 @@
   "annotations": {
     "list": [
       {
-        "name": "Test start/end",
+        "name": "Test runs",
         "datasource": {
-          "type": "influxdb",
-          "uid": "influx-jmeter"
+          "type": "prometheus",
+          "uid": "prometheus"
         },
         "enable": true,
         "iconColor": "#c3c2b7",
-        "query": "SELECT \"text\" FROM \"events\" WHERE \"application\" =~ /^$application$/ AND $timeFilter",
-        "textColumn": "text"
+        "expr": "adlt_run_info == 1",
+        "step": "5s",
+        "titleFormat": "Run {{run}} {{label}}",
+        "tagKeys": "label"
       }
     ]
   },
@@ -89,21 +80,22 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Total samples in the selected time range, all protocols.",
+      "description": "Samples in the selected time range, all protocols.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'all' AND \"statut\" = 'all' AND $timeFilter",
-          "alias": "Requests",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(adlt_samples_total{transaction=~\"$transaction\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -138,21 +130,22 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Mean authentications + authorisations per second over the range.",
+      "description": "Authentications + authorisations per second; mean over the range.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'all' AND \"statut\" = 'all' AND $timeFilter GROUP BY time(5s) fill(none)",
-          "alias": "req/s",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(adlt_samples_total{transaction=~\"$transaction\"}[$__rate_interval]))",
+          "legendFormat": "__auto",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -187,26 +180,27 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Mean sample time across all transactions.",
+      "description": "Mean sample time over the range.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"avg\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'all' AND \"statut\" = 'all' AND $timeFilter",
-          "alias": "mean",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(adlt_response_time_seconds_sum{transaction=~\"$transaction\"}[$__range])) / sum(increase(adlt_response_time_seconds_count{transaction=~\"$transaction\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "s",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -236,26 +230,27 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Worst 5-second p95 seen in the range.",
+      "description": "95th percentile over the range, estimated from histogram buckets (the JMeter report has exact figures).",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT max(\"pct95.0\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'all' AND \"statut\" = 'all' AND $timeFilter",
-          "alias": "p95",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(adlt_response_time_seconds_bucket{transaction=~\"$transaction\"}[$__range])))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "s",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -285,26 +280,28 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Failed samples: auth failures, timeouts and unexpected authorisation outcomes.",
+      "description": "Failed samples: auth failures, timeouts and unexpected outcomes. Expected rejections count as passes.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT sum(\"countError\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'all' AND \"statut\" = 'all' AND $timeFilter",
-          "alias": "errors",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(adlt_samples_total{transaction=~\"$transaction\",result=\"ko\"}[$__range])) or vector(0)",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "decimals": 0,
           "color": {
             "mode": "thresholds"
           },
@@ -346,21 +343,22 @@
         "y": 1
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Virtual users currently running.",
+      "description": "Virtual users running, across all load generators.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT max(\"meanAT\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" = 'internal' AND $timeFilter GROUP BY time(5s) fill(none)",
-          "alias": "threads",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(adlt_threads_active)",
+          "legendFormat": "__auto",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -408,21 +406,22 @@
         "y": 6
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "Samples per second for each LDAP, Kerberos and NTLM operation.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY time(5s), \"transaction\" fill(null)",
-          "alias": "$tag_transaction",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction) (rate(adlt_samples_total{transaction=~\"$transaction\"}[$__rate_interval]))",
+          "legendFormat": "{{transaction}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -434,6 +433,9 @@
             "showPoints": "never",
             "spanNulls": true,
             "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
           }
         },
         "overrides": [
@@ -662,32 +664,36 @@
         "y": 6
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "95th percentile sample time per 5-second window.",
+      "description": "95th percentile from histogram buckets.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"pct95.0\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY time($__interval), \"transaction\" fill(null)",
-          "alias": "$tag_transaction",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, transaction) (rate(adlt_response_time_seconds_bucket{transaction=~\"$transaction\"}[$__rate_interval])))",
+          "legendFormat": "{{transaction}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "s",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": true,
             "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
           }
         },
         "overrides": [
@@ -916,32 +922,36 @@
         "y": 15
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"avg\") FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY time($__interval), \"transaction\" fill(null)",
-          "alias": "$tag_transaction",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction) (rate(adlt_response_time_seconds_sum{transaction=~\"$transaction\"}[$__rate_interval])) / sum by (transaction) (rate(adlt_response_time_seconds_count{transaction=~\"$transaction\"}[$__rate_interval]))",
+          "legendFormat": "{{transaction}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "s",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": true,
             "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
           }
         },
         "overrides": [
@@ -1170,21 +1180,22 @@
         "y": 15
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "Failed samples per second.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") / 5 FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'ko' AND $timeFilter GROUP BY time(5s), \"transaction\" fill(0)",
-          "alias": "$tag_transaction",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction) (rate(adlt_samples_total{transaction=~\"$transaction\",result=\"ko\"}[$__rate_interval]))",
+          "legendFormat": "{{transaction}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -1196,6 +1207,9 @@
             "showPoints": "never",
             "spanNulls": true,
             "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
           }
         },
         "overrides": [
@@ -1424,32 +1438,70 @@
         "y": 24
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Totals for the selected range.",
+      "description": "Totals for the selected range. Percentiles are estimated from histogram buckets.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "table",
-          "query": "SELECT sum(\"count\") AS \"Samples\", mean(\"avg\") AS \"Mean ms\", max(\"pct95.0\") AS \"Max p95 ms\", max(\"pct99.0\") AS \"Max p99 ms\", max(\"max\") AS \"Max ms\" FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'all' AND $timeFilter GROUP BY \"transaction\"",
-          "alias": "",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction) (increase(adlt_samples_total{transaction=~\"$transaction\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
         },
         {
           "refId": "B",
-          "rawQuery": true,
-          "resultFormat": "table",
-          "query": "SELECT sum(\"count\") AS \"Errors\" FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"transaction\" != 'all' AND \"transaction\" != 'internal' AND \"statut\" = 'ko' AND $timeFilter GROUP BY \"transaction\"",
-          "alias": "",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction) (increase(adlt_samples_total{transaction=~\"$transaction\",result=\"ko\"}[$__range])) or 0 * sum by (transaction) (increase(adlt_samples_total{transaction=~\"$transaction\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1000 * sum by (transaction) (increase(adlt_response_time_seconds_sum{transaction=~\"$transaction\"}[$__range])) / sum by (transaction) (increase(adlt_response_time_seconds_count{transaction=~\"$transaction\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1000 * histogram_quantile(0.95, sum by (le, transaction) (increase(adlt_response_time_seconds_bucket{transaction=~\"$transaction\"}[$__range])))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1000 * histogram_quantile(0.99, sum by (le, transaction) (increase(adlt_response_time_seconds_bucket{transaction=~\"$transaction\"}[$__range])))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
         }
       ],
       "fieldConfig": {
@@ -1472,11 +1524,19 @@
             },
             "indexByName": {
               "transaction": 0,
-              "Samples": 1,
-              "Errors": 2
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
             },
             "renameByName": {
-              "transaction": "Transaction"
+              "transaction": "Transaction",
+              "Value #A": "Samples",
+              "Value #B": "Errors",
+              "Value #C": "Mean ms",
+              "Value #D": "p95 ms",
+              "Value #E": "p99 ms"
             }
           }
         }
@@ -1493,25 +1553,28 @@
         "y": 32
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-jmeter"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "What went wrong: LDAP result codes, Kerberos/GSS errors and NT_STATUS codes.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "table",
-          "query": "SELECT sum(\"count\") AS \"Count\" FROM \"jmeter\" WHERE \"application\" =~ /^$application$/ AND \"transaction\" =~ /^$transaction$/ AND \"responseCode\" =~ /.+/ AND $timeFilter GROUP BY \"transaction\", \"responseCode\", \"responseMessage\"",
-          "alias": "",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-jmeter"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (transaction, code) (increase(adlt_errors_total{transaction=~\"$transaction\"}[$__range])) > 0",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "decimals": 0
+        },
         "overrides": []
       },
       "options": {},
@@ -1521,6 +1584,11 @@
           "options": {
             "excludeByName": {
               "Time": true
+            },
+            "renameByName": {
+              "transaction": "Transaction",
+              "code": "Code",
+              "Value": "Count"
             }
           }
         }
@@ -1529,7 +1597,7 @@
     {
       "id": 15,
       "type": "row",
-      "title": "Domain controller (container)",
+      "title": "Load generators (workers)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1541,7 +1609,7 @@
     },
     {
       "id": 16,
-      "title": "DC CPU",
+      "title": "Worker CPU",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -1550,26 +1618,27 @@
         "y": 40
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "CPU of the Samba DC container (100% = one core).",
+      "description": "CPU cores used by each load generator's JVM. Close to its core count means the generator, not the DC, is the limit.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"usage_percent\") FROM \"docker_container_cpu\" WHERE \"container_name\" =~ /dc1/ AND \"cpu\" = 'cpu-total' AND $timeFilter GROUP BY time($__interval) fill(null)",
-          "alias": "Samba DC",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (instance) (rate(process_cpu_seconds_total{job=\"workers\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "short",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
@@ -1578,17 +1647,19 @@
             "axisSoftMin": 0
           },
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#3987e5"
+            "mode": "palette-classic"
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1598,7 +1669,7 @@
     },
     {
       "id": 17,
-      "title": "DC memory",
+      "title": "Worker heap",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -1607,21 +1678,22 @@
         "y": 40
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "",
+      "description": "JVM heap in use on each load generator.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"usage\") FROM \"docker_container_mem\" WHERE \"container_name\" =~ /dc1/ AND $timeFilter GROUP BY time($__interval) fill(null)",
-          "alias": "Samba DC",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (instance) (jvm_memory_used_bytes{job=\"workers\",area=\"heap\"})",
+          "legendFormat": "{{instance}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -1635,17 +1707,19 @@
             "axisSoftMin": 0
           },
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#3987e5"
+            "mode": "palette-classic"
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1656,7 +1730,7 @@
     {
       "id": 18,
       "type": "row",
-      "title": "Domain controllers (Windows performance counters)",
+      "title": "Domain controller (container, Docker lab)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1672,26 +1746,27 @@
       "type": "timeseries",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 49
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Total processor time on each DC.",
+      "description": "CPU of the Samba DC container (100% = one core).",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_cpu_Percent_Processor_Time\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(docker_container_cpu_usage_percent{container_name=~\".*-dc[0-9].*\",cpu=\"cpu-total\"})",
+          "legendFormat": "Samba DC",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -1705,19 +1780,17 @@
             "axisSoftMin": 0
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "#3987e5"
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "mean",
-            "max"
-          ]
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",
@@ -1727,89 +1800,31 @@
     },
     {
       "id": 20,
-      "title": "LSASS CPU",
+      "title": "DC memory",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 49
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "CPU of lsass.exe, where authentication happens (100% = one core). Security agents usually hook in here.",
+      "description": "",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_proc_Percent_Processor_Time\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true,
-            "axisSoftMin": 0
+            "type": "prometheus",
+            "uid": "prometheus"
           },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 21,
-      "title": "LSASS working set",
-      "type": "timeseries",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 49
-      },
-      "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
-      },
-      "description": "Memory used by lsass.exe.",
-      "targets": [
-        {
-          "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_proc_Working_Set\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
-          "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+          "expr": "sum(docker_container_mem_usage{container_name=~\".*-dc[0-9].*\"})",
+          "legendFormat": "Samba DC",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -1823,19 +1838,17 @@
             "axisSoftMin": 0
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "#3987e5"
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "mean",
-            "max"
-          ]
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",
@@ -1844,36 +1857,50 @@
       }
     },
     {
+      "id": 21,
+      "type": "row",
+      "title": "Domain controllers (Windows performance counters)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 57
+      },
+      "panels": []
+    },
+    {
       "id": 22,
-      "title": "Kerberos authentications",
+      "title": "DC CPU",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 57
+        "y": 58
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Security System-Wide Statistics: Kerberos ticket use per second.",
+      "description": "Total processor time on each DC.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_auth_Kerberos_Authentications\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_cpu_Percent_Processor_Time{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "percent",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
@@ -1904,35 +1931,36 @@
     },
     {
       "id": 23,
-      "title": "NTLM authentications",
+      "title": "LSASS CPU",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 57
+        "y": 58
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "Security System-Wide Statistics: NTLM authentications per second.",
+      "description": "CPU of lsass.exe, where authentication happens (100% = one core). Security agents usually hook in here.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_auth_NTLM_Authentications\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_proc_Percent_Processor_Time{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "percent",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
@@ -1963,35 +1991,36 @@
     },
     {
       "id": 24,
-      "title": "LDAP binds",
+      "title": "LSASS working set",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 57
+        "y": 58
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "NTDS: successful LDAP binds per second.",
+      "description": "Memory used by lsass.exe.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_ntds_LDAP_Successful_Binds_persec\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (host) (win_proc_Working_Set{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "bytes",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
@@ -2022,30 +2051,31 @@
     },
     {
       "id": 25,
-      "title": "LDAP searches",
+      "title": "Kerberos authentications",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 65
+        "y": 66
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "description": "NTDS: LDAP searches per second.",
+      "description": "Security System-Wide Statistics: Kerberos ticket use per second.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_ntds_LDAP_Searches_persec\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_auth_Kerberos_Authentications{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -2081,30 +2111,211 @@
     },
     {
       "id": 26,
+      "title": "NTLM authentications",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 66
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Security System-Wide Statistics: NTLM authentications per second.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_auth_NTLM_Authentications{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "title": "LDAP binds",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 66
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "NTDS: successful LDAP binds per second.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_ntds_LDAP_Successful_Binds_persec{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "title": "LDAP searches",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 74
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "NTDS: LDAP searches per second.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_ntds_LDAP_Searches_persec{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 29,
       "title": "ATQ request latency",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 65
+        "y": 74
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "NTDS: time LDAP requests wait in the ATQ thread pool; rises when the DC is saturated.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_ntds_ATQ_Request_Latency\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (host) (win_ntds_ATQ_Request_Latency{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {
@@ -2139,31 +2350,32 @@
       }
     },
     {
-      "id": 27,
+      "id": 30,
       "title": "Netlogon semaphore waiters",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 65
+        "y": 74
       },
       "datasource": {
-        "type": "influxdb",
-        "uid": "influx-telegraf"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "description": "NTLM pass-through requests waiting for a MaxConcurrentApi slot; above 0 means NTLM is queueing.",
       "targets": [
         {
           "refId": "A",
-          "rawQuery": true,
-          "resultFormat": "time_series",
-          "query": "SELECT mean(\"win_netlogon_Semaphore_Waiters\") FROM \"dc\" WHERE $timeFilter GROUP BY time($__interval), \"host\" fill(null)",
-          "alias": "$tag_host",
           "datasource": {
-            "type": "influxdb",
-            "uid": "influx-telegraf"
-          }
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (host) (win_netlogon_Semaphore_Waiters{job=\"dc\"})",
+          "legendFormat": "{{host}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ],
       "fieldConfig": {

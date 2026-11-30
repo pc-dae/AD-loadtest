@@ -1,4 +1,5 @@
-# Local lab: Samba AD DC + InfluxDB + Grafana + Telegraf. JMeter runs on demand (profile "test").
+# Local lab: Samba AD DC, the Micronaut controller (React UI) with PostgreSQL, Prometheus + Grafana
+# and Telegraf. JMeter runs on demand (profile "test").
 # Two JMeter servers (profile "distributed") act as extra load generators: make up-distributed.
 name: ad-loadtest
 
@@ -43,16 +44,32 @@ services:
       retries: 60
       start_period: 30s
 
-  influxdb:
-    image: influxdb:1.11
+  # Test configurations and results (the controller's run history).
+  postgres:
+    image: postgres:16
     environment:
-      INFLUXDB_DB: jmeter
-      INFLUXDB_HTTP_AUTH_ENABLED: "false"
+      POSTGRES_DB: adloadtest
+      POSTGRES_USER: adloadtest
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-adloadtest}
     volumes:
-      - influx-data:/var/lib/influxdb
+      - postgres-data:/var/lib/postgresql/data
+    networks: [lab]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adloadtest -d adloadtest"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Live results, load-generator and DC metrics.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
     networks: [lab]
     ports:
-      - "127.0.0.1:8086:8086"
+      - "127.0.0.1:9090:9090"
 
   grafana:
     image: grafana/grafana-oss:12.4.3
@@ -70,7 +87,7 @@ services:
     networks: [lab]
     ports:
       - "127.0.0.1:3000:3000"
-    depends_on: [influxdb]
+    depends_on: [prometheus]
 
   telegraf:
     image: telegraf:1.40
@@ -81,7 +98,6 @@ services:
       - ./docker/telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [lab]
-    depends_on: [influxdb]
 
   # Web front end for driving tests: http://localhost:8080
   controller:
@@ -93,7 +109,10 @@ services:
     hostname: controller
     environment:
       GRAFANA_URL: http://localhost:3000
-      INFLUX_URL: http://influxdb:8086
+      PROMETHEUS_URL: http://prometheus:9090
+      DATABASE_URL: jdbc:postgresql://postgres:5432/adloadtest
+      DATABASE_USER: adloadtest
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-adloadtest}
       # Set by make up-distributed: runs are spread over these JMeter servers.
       REMOTE_HOSTS: ${REMOTE_HOSTS:-}
       RMI_HOSTNAME: controller
@@ -106,6 +125,8 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       dc1:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
   gen1: &generator
@@ -138,7 +159,10 @@ services:
       - ./jmeter:/config:ro
       - ./data:/data:ro
       - ./results:/results
-    networks: [lab]
+    # Prometheus scrapes jmeter:9270 during command-line runs (make test uses --use-aliases).
+    networks:
+      lab:
+        aliases: [jmeter]
     depends_on:
       dc1:
         condition: service_healthy
@@ -149,5 +173,6 @@ networks:
 volumes:
   samba-lib: {}
   samba-etc: {}
-  influx-data: {}
+  postgres-data: {}
+  prometheus-data: {}
   grafana-data: {}
