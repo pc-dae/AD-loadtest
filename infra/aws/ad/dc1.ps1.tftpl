@@ -34,7 +34,8 @@ if ($env:COMPUTERNAME -ne $ComputerName) {
 }
 
 if ((Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
-    Install-WindowsFeature AD-Domain-Services, ADCS-Cert-Authority -IncludeManagementTools | Out-Null
+    # Not ADCS-Cert-Authority, promotion fails if Certificate Services is installed, it's installed below
+    Install-WindowsFeature AD-Domain-Services -IncludeManagementTools | Out-Null
     Install-ADDSForest -DomainName $DomainName -DomainNetbiosName $Netbios `
         -SafeModeAdministratorPassword $AdminPassword -InstallDns -Force -NoRebootOnCompletion
     Restart-Computer -Force
@@ -56,6 +57,7 @@ for ($i = 0; $i -lt 60; $i++) {
 $UsersOu = 'CN=Users,' + (Get-ADDomain).DistinguishedName
 
 if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration')) {
+    Install-WindowsFeature ADCS-Cert-Authority -IncludeManagementTools | Out-Null
     Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName "$Netbios-CA" -Force | Out-Null
 }
 # Ask for the domain controller certificate now rather than at the next autoenrolment cycle.
