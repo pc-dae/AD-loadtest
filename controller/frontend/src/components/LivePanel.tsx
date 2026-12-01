@@ -1,7 +1,11 @@
+// Live panel: progress of the current (or last) run, headline figures and the
+// tail of the JMeter console. Makes no API calls itself; it renders the
+// GET /api/status response that App polls every 2 s.
 import { useEffect, useRef } from 'react';
 import { fmt, fmtDuration, profileName } from '../format';
 import { PROTOCOLS, type Status } from '../types';
 
+/** Shows the run in `status`, or a prompt to start one when there is none. */
 export default function LivePanel({ status }: { status: Status | null }) {
   const consoleRef = useRef<HTMLPreElement>(null);
   const run = status?.run;
@@ -9,6 +13,8 @@ export default function LivePanel({ status }: { status: Status | null }) {
   const log = (status?.log ?? []).join('\n');
 
   // Follow the console while the user is at the bottom of it.
+  // The 80 px tolerance keeps following when new lines arrive slightly past the
+  // bottom, but stops if the user has scrolled up to read earlier output.
   useEffect(() => {
     const el = consoleRef.current;
     if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) el.scrollTop = el.scrollHeight;
@@ -17,13 +23,16 @@ export default function LivePanel({ status }: { status: Status | null }) {
   let progress = 'No run yet. Configure one and press Start.';
   let pct = 0;
   if (run) {
+    // Guard against a missing or zero duration so the percentage never divides by zero.
     const duration = Number(run.duration) || 1;
+    // "of up to": a run can end before its duration once its attempt totals are reached.
     pct = busy ? Math.min(100, ((run.elapsedSec ?? 0) / duration) * 100) : 100;
     if (busy) {
       const threads = PROTOCOLS.filter(([k]) => Number(run[`${k}Threads`]) > 0).map(([k, n]) => `${n} ${run[`${k}Threads`]}`).join(' / ');
       const gens = Number(run.generators) > 1 ? ` on ${run.generators} generators` : '';
       progress = `${fmtDuration(run.elapsedSec ?? 0)} of up to ${fmtDuration(duration)} · ${profileName(run.profile)}${run.label ? ` · ${run.label}` : ''} · ${threads} threads${gens}`;
     } else {
+      // A stop request takes precedence: a graceful stop can still exit 0.
       const outcome = run.stopRequested ? 'stopped early' : run.exitCode === 0 ? 'completed' : `failed (exit ${run.exitCode})`;
       progress = `Last run ${outcome} after ${fmtDuration(run.elapsedSec ?? 0)}.`;
     }
@@ -56,6 +65,7 @@ export default function LivePanel({ status }: { status: Status | null }) {
   );
 }
 
+/** One headline figure; `bad` highlights it (used when the run has errors). */
 function Tile({ label, value, unit, bad }: { label: string; value: string; unit: string; bad?: boolean }) {
   return (
     <div className="tile">

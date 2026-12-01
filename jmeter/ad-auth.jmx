@@ -2,7 +2,7 @@
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
     <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="AD authentication &amp; authorisation" enabled="true">
-      <stringProp name="TestPlan.comments">LDAP, Kerberos and NTLM load against Active Directory. Settings come from JMeter properties (see jmeter/lab.properties). Each iteration of a thread group is one login attempt.</stringProp>
+      <stringProp name="TestPlan.comments">LDAP, Kerberos and NTLM load against Active Directory. Settings come from JMeter properties (see jmeter/lab.properties). Each iteration of a thread group is one login attempt. One thread group per protocol (LDAP, Kerberos, Computers, NTLM), all running in parallel for duration seconds after rampup; &lt;protocol&gt;.threads=0 disables a group. Every group starts each iteration with a Pacing sampler (rate and attempt limits, never recorded), then its recorded samplers, which are Java samplers from ad-loadtest.jar (samplers/). Sampler labels are the transaction names on the dashboard and in the report; users with a labelled profile (heavy, deep, disabled, expired, computer, bad-password) get a " [profile]" suffix unless label.byProfile=false. Expected rejections (disabled or expired accounts, bad-password attempts) count as passes. Live results go to Prometheus through the backend listener; the HTML report comes from the -l results file.</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
       <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
@@ -11,6 +11,7 @@
     </TestPlan>
     <hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="LDAP" enabled="true">
+        <stringProp name="TestPlan.comments">LDAP over TLS (LDAPS by default): a simple bind as the user, then the nested-group authorisation check. Threads from ldap.threads; loops until duration ends or ldap.iterations is reached.</stringProp>
         <stringProp name="ThreadGroup.num_threads">${__P(ldap.threads,5)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(rampup,10)}</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
@@ -25,6 +26,7 @@
       </ThreadGroup>
       <hashTree>
         <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Test users" enabled="true">
+          <stringProp name="TestPlan.comments">users.csv columns username,password,authorised,profile,expect (header skipped), generated with the directory seeding. Shared by all threads and recycled at the end, so users rotate continuously.</stringProp>
           <stringProp name="filename">${__P(users.csv,users.csv)}</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="variableNames">username,password,authorised,profile,expect</stringProp>
@@ -51,6 +53,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="LDAP bind" enabled="true">
+          <stringProp name="TestPlan.comments">LdapBindSampler: new connection (TLS handshake included) and a simple bind as user@ad.upnSuffix on the thread's DC. Passes when the bind succeeds, or is rejected for a user expected to fail.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="username" elementType="Argument">
@@ -79,6 +82,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="LDAP authz (group in chain)" enabled="true">
+          <stringProp name="TestPlan.comments">LdapAuthzSampler: is the user in authz.groupDn, directly or nested (LDAP_MATCHING_RULE_IN_CHAIN)? authz.bindAs=user binds as the user on a fresh connection; service uses a long-lived connection as authz.serviceUser. Passes when the answer matches the authorised column.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="username" elementType="Argument">
@@ -112,11 +116,13 @@
         </JavaSampler>
         <hashTree/>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
           <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
         </ConstantTimer>
         <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Kerberos" enabled="true">
+        <stringProp name="TestPlan.comments">Kerberos user logons: a TGT (AS exchange with pre-authentication), then a service ticket for kerberos.spn using that TGT. Threads from kerberos.threads. The KDC is the first DC in ad.host for this load generator.</stringProp>
         <stringProp name="ThreadGroup.num_threads">${__P(kerberos.threads,5)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(rampup,10)}</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
@@ -131,6 +137,7 @@
       </ThreadGroup>
       <hashTree>
         <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Test users" enabled="true">
+          <stringProp name="TestPlan.comments">users.csv columns username,password,authorised,profile,expect (header skipped), generated with the directory seeding. Shared by all threads and recycled at the end, so users rotate continuously.</stringProp>
           <stringProp name="filename">${__P(users.csv,users.csv)}</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="variableNames">username,password,authorised,profile,expect</stringProp>
@@ -157,6 +164,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Kerberos TGT (AS)" enabled="true">
+          <stringProp name="TestPlan.comments">KerberosTgtSampler: AS-REQ/AS-REP for the user, including the pre-authentication round trip, with no ticket cache. Leaves the TGT in a thread variable for the next sampler.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="username" elementType="Argument">
@@ -185,6 +193,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Kerberos service ticket (TGS)" enabled="true">
+          <stringProp name="TestPlan.comments">KerberosServiceTicketSampler: TGS-REQ for kerberos.spn with the TGT from the previous sampler, then builds (but does not send) the AP-REQ. This is where AD assembles the PAC with the user's groups.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="profile" elementType="Argument">
@@ -203,12 +212,13 @@
         </JavaSampler>
         <hashTree/>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
           <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
         </ConstantTimer>
         <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Computers" enabled="true">
-        <stringProp name="TestPlan.comments">Machine-account logons: computers getting a TGT and an LDAP service ticket, as at boot and for Group Policy.</stringProp>
+        <stringProp name="TestPlan.comments">Machine-account logons: computers getting a TGT and an LDAP service ticket, as at boot and for Group Policy. Accounts LTPC00001$... come from computers.csv. Threads from computer.threads (5 by default since 0.5.0; set 0 on a domain seeded before 0.3.0, which has no computer accounts).</stringProp>
         <stringProp name="ThreadGroup.num_threads">${__P(computer.threads,5)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(rampup,10)}</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
@@ -223,6 +233,7 @@
       </ThreadGroup>
       <hashTree>
         <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Test computers" enabled="true">
+          <stringProp name="TestPlan.comments">computers.csv, same columns as users.csv; every row has profile computer and expect ok.</stringProp>
           <stringProp name="filename">${__P(computers.csv,computers.csv)}</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="variableNames">username,password,authorised,profile,expect</stringProp>
@@ -249,6 +260,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Computer Kerberos TGT (AS)" enabled="true">
+          <stringProp name="TestPlan.comments">KerberosTgtSampler for a computer account (LTPCnnnnn$).</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="username" elementType="Argument">
@@ -277,6 +289,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Computer Kerberos service ticket (TGS)" enabled="true">
+          <stringProp name="TestPlan.comments">KerberosServiceTicketSampler for the computer's TGT, requesting a ticket for kerberos.spn.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="profile" elementType="Argument">
@@ -295,11 +308,13 @@
         </JavaSampler>
         <hashTree/>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
           <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
         </ConstantTimer>
         <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="NTLM" enabled="true">
+        <stringProp name="TestPlan.comments">NTLMv2 logons: an SMB2 session setup with NTLMSSP against the thread's DC, then a tree connect and listing of smb.share. Threads from ntlm.threads.</stringProp>
         <stringProp name="ThreadGroup.num_threads">${__P(ntlm.threads,5)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(rampup,10)}</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
@@ -314,6 +329,7 @@
       </ThreadGroup>
       <hashTree>
         <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Test users" enabled="true">
+          <stringProp name="TestPlan.comments">users.csv columns username,password,authorised,profile,expect (header skipped), generated with the directory seeding. Shared by all threads and recycled at the end, so users rotate continuously.</stringProp>
           <stringProp name="filename">${__P(users.csv,users.csv)}</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="variableNames">username,password,authorised,profile,expect</stringProp>
@@ -340,6 +356,7 @@
         </JavaSampler>
         <hashTree/>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="NTLM SMB session" enabled="true">
+          <stringProp name="TestPlan.comments">NtlmSmbSampler: new jCIFS context per sample, SMB2 session setup with NTLMv2 against the thread's DC, tree connect and listing of smb.share. NT_STATUS logon-rejection codes count as rejections.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
           <collectionProp name="Arguments.arguments">
             <elementProp name="username" elementType="Argument">
@@ -368,6 +385,7 @@
         </JavaSampler>
         <hashTree/>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
           <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
         </ConstantTimer>
         <hashTree/>

@@ -1,3 +1,9 @@
+{{- /*
+Optional Ingresses (ingress.enabled) for the controller (port 8080) and Grafana (port 3000).
+One Ingress per component whose host is set in ingress.hosts; components with an empty host get
+none. With ingress.tls, the annotations (cert-manager by default) are expected to issue the
+certificate into <release>-<component>-tls. The controller has no authentication of its own.
+*/ -}}
 {{- if .Values.ingress.enabled }}
 {{- range $component, $port := dict "controller" 8080 "grafana" 3000 }}
 {{- $host := index $.Values.ingress.hosts $component }}

@@ -1,3 +1,8 @@
+{{- /*
+Cluster-scoped read access to nodes and nodes/proxy for the cadvisor scrape job. Only created
+with samba.enabled, as cAdvisor is used only for the Samba DC container's CPU and memory. The
+names include the namespace because ClusterRoles are not namespaced.
+*/ -}}
 {{- if .Values.samba.enabled }}
 # The in-cluster Samba DC's CPU and memory come from the kubelets' cAdvisor metrics, read through the API
 # server's node proxy (job cadvisor in prometheus-config.yaml).

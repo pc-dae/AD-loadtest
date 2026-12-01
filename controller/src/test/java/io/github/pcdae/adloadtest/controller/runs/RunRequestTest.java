@@ -9,8 +9,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+/**
+ * Validation of the run form and its translation into JMeter properties: defaults, run-wide settings,
+ * thread splitting between load generators, and rejection of unsafe or out-of-range input.
+ */
 class RunRequestTest {
 
+    /** A form from alternating field names and values. */
     private static Map<String, String> form(String... kv) {
         Map<String, String> m = new HashMap<>();
         for (int i = 0; i < kv.length; i += 2) {

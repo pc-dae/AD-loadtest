@@ -1,3 +1,4 @@
+# Prometheus datasource for the Compose lab. The fixed uid "prometheus" is what the dashboard refers to.
 apiVersion: 1
 datasources:
   - name: Prometheus

@@ -4,9 +4,12 @@
 # any, joins as a replica. See the PowerShell templates for the steps, they run on every boot and
 # carry on after each reboot.
 #
-# The tf-runner role only has EC2 permissions, so the DCs have no instance profile and the
-# passwords are passed in the user data: fine for a disposable lab, not for anything real.
+# The passwords are generated here and passed in the user data, readable by anyone who can describe
+# the instances: fine for a disposable lab, not for anything real. The tf-runner role can't create
+# Parameter Store or Secrets Manager entries, and the DCs' instance profile only grants Systems
+# Manager access (see aws_iam_role.dc below).
 
+# Zones the account can use without opting in. Their order picks each DC's subnet, see aws_subnet.dc.
 data "aws_availability_zones" "available" {
   state = "available"
   filter {
@@ -15,6 +18,8 @@ data "aws_availability_zones" "available" {
   }
 }
 
+# The EKS module tags its VPC with the cluster name. The DCs share it so the load generators reach them
+# without peering or public addresses.
 data "aws_vpc" "eks" {
   filter {
     name   = "tag:Name"
@@ -22,7 +27,9 @@ data "aws_vpc" "eks" {
   }
 }
 
-# The EKS module's private subnets, one per availability zone, in the same zone order as the cluster's.
+# The EKS module's private subnets (tagged for internal load balancers), one per availability zone, in the
+# same zone order as the cluster's. DC1 goes in the first zone and DC2 in the second, so losing one zone
+# leaves a DC running.
 data "aws_subnet" "dc" {
   count             = var.dc_count
   vpc_id            = data.aws_vpc.eks.id
@@ -33,6 +40,8 @@ data "aws_subnet" "dc" {
   }
 }
 
+# The latest Amazon-published Windows Server AMI matching the name filter. A newer release doesn't replace
+# running DCs, see ignore_changes on aws_instance.dc.
 data "aws_ami" "windows" {
   most_recent = true
   owners      = ["amazon"]
@@ -43,7 +52,11 @@ data "aws_ami" "windows" {
 }
 
 locals {
+  # Fixed IPs, so the chart's DC list, DC2's DNS server and the outputs are known before the instances boot
+  # and survive a stop and start. Host number dc_ip_offset puts them high in each subnet, away from the
+  # addresses EKS hands out from the bottom (see variables.tf).
   dc_ips = [for s in data.aws_subnet.dc : cidrhost(s.cidr_block, var.dc_ip_offset)]
+  # Rendered once and inlined into both DC scripts.
   telegraf_setup = templatefile("${path.module}/telegraf.ps1.tftpl", {
     telegraf_version = var.telegraf_version
     telegraf_sha256  = var.telegraf_sha256
@@ -52,6 +65,8 @@ locals {
 }
 
 # Restricted to characters that are safe in PowerShell single-quoted strings, CSV and properties files.
+# The minimums satisfy Windows' default complexity rules, which apply to the local Administrator before
+# DC1 relaxes the domain policy. Also used as the Directory Services Restore Mode password.
 resource "random_password" "admin" {
   length           = 20
   override_special = "!#-_=+"
@@ -61,6 +76,8 @@ resource "random_password" "admin" {
   min_special      = 2
 }
 
+# Shared by every load-test user, svc-ltapp and the LTPCnnnnn$ computer accounts, so the chart only needs
+# one password. Changing it after seeding doesn't update existing accounts.
 resource "random_password" "test_user" {
   length           = 16
   override_special = "!#-_=+"
@@ -70,6 +87,9 @@ resource "random_password" "test_user" {
   min_special      = 1
 }
 
+# All protocols from the VPC CIDR only: AD needs many ports (DNS, Kerberos, LDAP/LDAPS, SMB, RPC and its
+# dynamic range, replication, Telegraf's metrics port), and pods, nodes and the other DC are all in the VPC.
+# Nothing outside the VPC can reach the DCs; administration is through Systems Manager instead.
 resource "aws_security_group" "dc" {
   name        = "${var.eks_cluster_name}-ad-dc"
   description = "AD domain controllers: everything from inside the VPC only"
@@ -83,6 +103,8 @@ resource "aws_security_group" "dc" {
     cidr_blocks = [data.aws_vpc.eks.cidr_block]
   }
 
+  # Unrestricted outbound, through the EKS VPC's NAT gateway: Windows activation and updates, the Telegraf
+  # download and the Systems Manager endpoints.
   egress {
     from_port   = 0
     to_port     = 0
@@ -110,6 +132,7 @@ resource "aws_iam_role" "dc" {
   })
 }
 
+# The AWS managed policy the SSM agent needs to register and accept sessions and Run Command, nothing else.
 resource "aws_iam_role_policy_attachment" "dc_ssm" {
   role       = aws_iam_role.dc.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
@@ -120,6 +143,7 @@ resource "aws_iam_instance_profile" "dc" {
   role = aws_iam_role.dc.name
 }
 
+# DC1 (index 0) runs dc1.ps1.tftpl and creates the forest; any further DC runs dc-replica.ps1.tftpl.
 resource "aws_instance" "dc" {
   count                  = var.dc_count
   ami                    = data.aws_ami.windows.id
@@ -144,12 +168,14 @@ resource "aws_instance" "dc" {
     telegraf_setup     = local.telegraf_setup
   })
 
+  # 50 GiB rather than the AMI's 30 GiB, leaving room for AD, the CA, logs and Windows updates.
   root_block_device {
     volume_type = "gp3"
     volume_size = 50
     encrypted   = true
   }
 
+  # IMDSv2 only.
   metadata_options {
     http_tokens = "required"
   }

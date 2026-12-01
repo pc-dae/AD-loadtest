@@ -1,11 +1,16 @@
 # Target Active Directory domain. With samba.enabled the chart runs its own lab DC and
 # dc.host is derived from the release; otherwise set dc.host to a real domain controller.
 domain:
+  # Kerberos realm (upper case) and NetBIOS domain name (used for NTLM).
   realm: LAB.LOCAL
   netbios: LAB
+  # Suffix for user principal names (user@upnSuffix) in LDAP binds, and the krb5.conf domain mapping.
   upnSuffix: lab.local
+  # Search base for the authorisation check.
   baseDn: DC=lab,DC=local
+  # Group whose (nested) members are authorised, checked with LDAP_MATCHING_RULE_IN_CHAIN.
   authzGroupDn: CN=LT-Authorised,CN=Users,DC=lab,DC=local
+  # Service account for authz.bindAs=service; its password is the test user password.
   serviceUser: svc-ltapp
   # Kerberos service principal for service-ticket samples, service@host form. Only has to
   # exist in AD, the load generators never resolve it.
@@ -19,9 +24,12 @@ dc:
   # dc_ips from the AWS Terraform outputs.
   hosts: []
   hostsSecretKey: ""
+  # LDAPS by default. ldapTrustAll accepts any DC certificate (lab CAs); the chart has no
+  # truststore option, so set ldap.truststore via controller.extraProperties if you need one.
   ldapPort: 636
   ldapTls: true
   ldapTrustAll: true
+  # Share the NTLM sampler connects to after the SMB session is set up; every DC has netlogon.
   smbShare: netlogon
 
 # Lab passwords. Use existingSecret (keys adminPassword, testUserPassword) for anything real.
@@ -47,32 +55,42 @@ users:
   # Supply your own users.csv and/or computers.csv (keys users.csv, computers.csv) instead of generating them.
   existingConfigMap: ""
 
+# In-cluster Samba 4 AD DC for the lab. Set enabled: false to target real DCs (dc.*).
 samba:
   enabled: true
+  # Local builds are tagged :dev (make images); published images are
+  # paulcarltondae/ad-loadtest-samba-dc:<tag> (make images-push), pinned in the config repo.
   image:
     repository: ad-loadtest-samba-dc
     tag: dev
     pullPolicy: IfNotPresent
+  # The DC's host name; domain.kerberosSpn refers to it (ldap@dc1.lab.local).
   hostname: dc1
   persistence:
     # Set false to keep the domain in emptyDir volumes, for storage without xattr and POSIX ACL support
     # (e.g. kind on Docker Desktop for Mac). The DC re-provisions from scratch whenever its pod is recreated.
     enabled: true
     size: 1Gi
+    # Empty = the cluster's default storage class (applies to every storageClass below).
     storageClass: ""
   resources: {}
 
+# Web controller (Micronaut API, React UI and JMeter). The same image runs the generators.
 controller:
+  # Local builds are tagged :dev; published images are paulcarltondae/ad-loadtest-jmeter:<tag>.
   image:
     repository: ad-loadtest-jmeter
     tag: dev
     pullPolicy: IfNotPresent
   # URL the browser uses to reach Grafana, for the embedded dashboard.
   grafanaUrl: http://localhost:3000
+  # JVM heap for JMeter runs started by the controller.
   heap: "-Xms512m -Xmx2g"
+  # Service for the web UI (port 8080), plus the metrics ports Prometheus scrapes.
   service:
     type: ClusterIP
     nodePort: null
+  # Results volume: JMeter results and HTML reports for every run.
   persistence:
     size: 2Gi
     storageClass: ""
@@ -84,6 +102,7 @@ controller:
 # the controller pod. Thread counts in a run must be a multiple of the number of generators used.
 generators:
   replicas: 0
+  # JVM heap for each JMeter server.
   heap: "-Xms512m -Xmx2g"
   resources: {}
 
@@ -92,6 +111,7 @@ generators:
 # scrapes the DCs in dc.hosts / dc.hostsSecretKey.
 dcMetrics:
   enabled: false
+  # Port Telegraf's Prometheus output listens on, on every DC.
   port: 9273
 
 # Test configurations and results (run history). Set enabled: false and externalUrl (a JDBC URL)
@@ -101,11 +121,13 @@ postgres:
   image:
     repository: postgres
     tag: "16"
+  # Database and user created on first start, and used by the controller (also for externalUrl).
   database: adloadtest
   user: adloadtest
   # Lab default; use existingSecret (key password) for anything real.
   password: adloadtest
   existingSecret: ""
+  # JDBC URL, e.g. jdbc:postgresql://host:5432/adloadtest. Used only when enabled is false.
   externalUrl: ""
   persistence:
     size: 2Gi
@@ -117,17 +139,22 @@ prometheus:
   image:
     repository: prom/prometheus
     tag: v3.16.0
+  # How long Prometheus keeps samples. Run history and comparisons are in PostgreSQL, not here.
   retention: 15d
   persistence:
     size: 4Gi
     storageClass: ""
   resources: {}
 
+# Grafana with the provisioned dashboard. It has no volume: datasource and dashboard come from
+# ConfigMaps, and edits made in the UI are lost when the pod restarts.
 grafana:
   image:
     repository: grafana/grafana-oss
     tag: "12.4.3"
+  # Lab default for the admin user; set in plain text in the pod spec.
   adminPassword: admin
+  # Let anyone view dashboards without logging in (needed for the embedded dashboard in the UI).
   anonymousViewer: true
   service:
     type: ClusterIP
@@ -140,9 +167,12 @@ grafana:
 ingress:
   enabled: false
   className: nginx
+  # Added to both Ingresses. The default asks mac-k8s's cert-manager issuer for the TLS certificates.
   annotations:
     cert-manager.io/cluster-issuer: local-ca-issuer
+  # Add a tls section using the secret <release>-<component>-tls.
   tls: true
+  # Host name per component; an empty host means no Ingress for that component.
   hosts:
     controller: ""
     grafana: ""

@@ -1,3 +1,4 @@
+# Loads every dashboard JSON in /var/lib/grafana/dashboards (the chart's dashboards/ directory, mounted by Compose).
 apiVersion: 1
 providers:
   - name: ad-loadtest

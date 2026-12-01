@@ -1,3 +1,9 @@
+{{- /*
+In-cluster lab domain controller (samba.enabled): a single Samba 4 AD DC that provisions the
+domain and seeds the test users on first start (docker/samba-dc). The Service exposes Kerberos,
+LDAP, LDAPS, SMB and kpasswd; the load generators reach it as <release>-dc.<namespace>.svc.
+A StatefulSet so the domain's volumes stay bound to the one DC pod.
+*/ -}}
 {{- if .Values.samba.enabled }}
 apiVersion: v1
 kind: Service
@@ -38,6 +44,11 @@ spec:
           # Samba stores NT ACLs in security.* xattrs, which need CAP_SYS_ADMIN.
           securityContext:
             privileged: true
+          {{- /*
+          Seeding uses the same counts as the chart's CSV generator. USERS_CSV points at the volume,
+          as the pods here generate their own CSVs; DNS_FORWARDER is public DNS because Docker's
+          embedded resolver, the image default, does not exist in Kubernetes.
+          */}}
           env:
             - { name: REALM, value: {{ .Values.domain.realm | quote }} }
             - { name: DOMAIN, value: {{ .Values.domain.netbios | quote }} }
@@ -71,6 +82,11 @@ spec:
             - { name: samba-lib, mountPath: /var/lib/samba }
             - { name: samba-etc, mountPath: /etc/samba }
           resources: {{- toYaml .Values.samba.resources | nindent 12 }}
+      {{- /*
+      Without persistence the domain lives in emptyDir and is re-provisioned and re-seeded whenever
+      the pod is recreated. With it, the StatefulSet's volume claims keep the domain database
+      (/var/lib/samba) and the generated smb.conf (/etc/samba) across restarts.
+      */}}
       {{- if not .Values.samba.persistence.enabled }}
       volumes:
         - { name: samba-lib, emptyDir: {} }

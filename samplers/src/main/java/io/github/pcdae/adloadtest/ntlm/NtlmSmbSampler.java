@@ -28,6 +28,10 @@ import jcifs.smb.SmbFile;
  * application server. Each thread uses one DC from {@code ad.host}.
  *
  * <p>A new jCIFS context is created per sample so no session is reused between samples.
+ *
+ * <p>In {@code jmeter/ad-auth.jmx} it is the "NTLM SMB session" sampler in the NTLM thread group. The
+ * response code is {@code SUCCESS} or {@code NT_STATUS_<hex>} (e.g. {@code NT_STATUS_C000006D} for
+ * LOGON_FAILURE).
  */
 public class NtlmSmbSampler extends AbstractJavaSamplerClient {
 
@@ -45,6 +49,7 @@ public class NtlmSmbSampler extends AbstractJavaSamplerClient {
             0xC0000224, // PASSWORD_MUST_CHANGE
             0xC0000234); // ACCOUNT_LOCKED_OUT
 
+    /** jCIFS settings, built once per thread and shared by that thread's per-sample contexts. */
     private PropertyConfiguration config;
     private String url;
     private String domain;
@@ -62,17 +67,21 @@ public class NtlmSmbSampler extends AbstractJavaSamplerClient {
         return args;
     }
 
+    /** Picks this thread's DC, builds the share URL and the jCIFS configuration. */
     @Override
     public void setupTest(JavaSamplerContext ctx) {
         String host = Generators.hostForThread(ctx, "dc1.lab.local");
         String share = Params.get(ctx, "smb.share", "netlogon");
         int port = Params.getInt(ctx, "smb.port", 445);
         url = "smb://" + host + (port == 445 ? "" : ":" + port) + "/" + share + "/";
+        // NetBIOS domain name (e.g. LAB), sent in the NTLM authenticate message.
         domain = Params.get(ctx, "ad.domain", "LAB");
 
         Properties props = new Properties();
+        // SMB 2.0.2 to 2.1 by default (SMB2 only; SMB1 is not offered).
         props.setProperty("jcifs.smb.client.minVersion", Params.get(ctx, "smb.minVersion", "SMB202"));
         props.setProperty("jcifs.smb.client.maxVersion", Params.get(ctx, "smb.maxVersion", "SMB210"));
+        // Resolve the DC by DNS only, no NetBIOS broadcasts or WINS.
         props.setProperty("jcifs.resolveOrder", "DNS");
         props.setProperty("jcifs.smb.client.responseTimeout", Params.get(ctx, "smb.responseTimeoutMs", "10000"));
         props.setProperty("jcifs.smb.client.connTimeout", Params.get(ctx, "smb.connectTimeoutMs", "5000"));
@@ -84,12 +93,19 @@ public class NtlmSmbSampler extends AbstractJavaSamplerClient {
         }
     }
 
+    /**
+     * One sample: negotiate, NTLMSSP session setup (NEGOTIATE, CHALLENGE, AUTHENTICATE, which the DC
+     * checks), tree connect to the share and a directory listing. jCIFS does all of this lazily inside
+     * {@code list()}.
+     */
     @Override
     public SampleResult runTest(JavaSamplerContext ctx) {
         String username = ctx.getParameter("username");
         UserProfile profile = UserProfile.from(ctx);
         String password = profile.password(ctx);
         SampleResult result = profile.start();
+        // A fresh context has its own transport pool, so this sample opens a new TCP connection and SMB
+        // session instead of reusing an authenticated one.
         BaseContext base = new BaseContext(config);
         try {
             CIFSContext auth = base.withCredentials(new NtlmPasswordAuthenticator(domain, username, password));
@@ -106,6 +122,7 @@ public class NtlmSmbSampler extends AbstractJavaSamplerClient {
         } catch (Exception e) {
             return Results.fail(result, Results.codeFor(e), e.getMessage());
         } finally {
+            // The result's timer was stopped by accepted/rejected/fail above, before this runs.
             try {
                 base.close();
             } catch (CIFSException ignored) {

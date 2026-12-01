@@ -3,12 +3,15 @@
 # Two JMeter servers (profile "distributed") act as extra load generators: make up-distributed.
 name: ad-loadtest
 
+# Lab passwords, overridable from the environment. The service account shares the test user password.
 x-lab-secrets: &lab-secrets
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Adm1n-LoadTest!}
   TEST_USER_PASSWORD: ${TEST_USER_PASSWORD:-LoadTest-Passw0rd}
   SERVICE_PASSWORD: ${TEST_USER_PASSWORD:-LoadTest-Passw0rd}
 
 services:
+  # Samba AD DC for LAB.LOCAL. It provisions and seeds the domain on first start and writes
+  # users.csv and computers.csv to ./data, which the JMeter containers mount read-only as /data.
   dc1:
     image: ad-loadtest-samba-dc:dev
     build: docker/samba-dc
@@ -24,6 +27,7 @@ services:
       ROLE_GROUPS: ${ROLE_GROUPS:-200}
       NEST_DEPTH: ${NEST_DEPTH:-8}
       COMPUTER_COUNT: ${COMPUTER_COUNT:-100}
+    # Named volumes keep the domain across `make down`; `make clean` removes them.
     volumes:
       - samba-lib:/var/lib/samba
       - samba-etc:/etc/samba
@@ -37,6 +41,7 @@ services:
       - "127.0.0.1:1389:389"
       - "127.0.0.1:1636:636"
       - "127.0.0.1:1445:445"
+    # Healthy once Kerberos, LDAPS and SMB listen and the seeding has written users.csv.
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/88 && </dev/tcp/127.0.0.1/636 && </dev/tcp/127.0.0.1/445' && test -s /export/users.csv"]
       interval: 5s
@@ -71,6 +76,8 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
 
+  # Dashboard provisioned from the chart's dashboards/ directory. Anonymous viewing and embedding
+  # are on so the controller's web UI can embed it.
   grafana:
     image: grafana/grafana-oss:12.4.3
     environment:
@@ -89,6 +96,7 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on: [prometheus]
 
+  # Container CPU, memory and network (including the Samba DC) for Prometheus, on :9273.
   telegraf:
     image: telegraf:1.40
     # Run as root (bypassing the image's privilege drop) so it can read the Docker socket.
@@ -105,6 +113,7 @@ services:
     build:
       context: .
       dockerfile: docker/jmeter/Dockerfile
+    # Same image as the JMeter runner, started as the controller instead of JMeter.
     entrypoint: ["java", "-jar", "/opt/ad-loadtest/controller.jar"]
     hostname: controller
     environment:
@@ -116,6 +125,7 @@ services:
       # Set by make up-distributed: runs are spread over these JMeter servers.
       REMOTE_HOSTS: ${REMOTE_HOSTS:-}
       RMI_HOSTNAME: controller
+    # Profiles and krb5.conf from ./jmeter, users CSVs from the DC, run results to ./results.
     volumes:
       - ./jmeter:/config:ro
       - ./data:/data:ro
@@ -129,6 +139,8 @@ services:
       postgres:
         condition: service_healthy
 
+  # JMeter servers (profile "distributed"). RMI registry on 1099 and server objects on a fixed
+  # port; generator.index is each server's share of run-wide rates and totals.
   gen1: &generator
     image: ad-loadtest-jmeter:dev
     profiles: [distributed]
@@ -149,6 +161,7 @@ services:
     command: ["-s", "-j", "/tmp/jmeter-server.log", "-Dserver_port=1099", "-Djava.rmi.server.hostname=gen2",
               "-Jserver.rmi.localport=50000", "-Jserver.rmi.ssl.disable=true", "-Jgenerator.index=1"]
 
+  # Command-line runner for `make test` and `make smoke` (profile "test": never started by `up`).
   jmeter:
     image: ad-loadtest-jmeter:dev
     build:

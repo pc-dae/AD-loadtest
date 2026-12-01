@@ -1,11 +1,18 @@
+# tofu-controller's Terraform object for the domain controllers: it plans and applies ../ad from the
+# ad-loadtest GitRepository (this repository's main branch) in a runner pod that uses the tf-runner IAM role.
+# The placeholders below are filled in by the ad-loadtest-infra Kustomization's postBuild substitution, from
+# the tf-config ConfigMap and its own substitute list, before the object reaches the cluster.
 apiVersion: infra.contrib.fluxcd.io/v1alpha2
 kind: Terraform
 metadata:
   name: ad-loadtest-ad
   namespace: flux-system
 spec:
+  # Re-plan every 30 minutes to correct drift, and retry failed runs after 2 minutes.
   interval: 30m
   retryInterval: 2m
+  # Apply every plan without a manual approval step: the lab is created and destroyed unattended.
+  # ignore_changes in ../ad/main.tf keeps re-plans from replacing the DCs.
   approvePlan: auto
   # The plan is written to the tfplan-default-<name> ConfigMap
   storeReadablePlan: human
@@ -16,6 +23,8 @@ spec:
     kind: GitRepository
     name: ad-loadtest
     namespace: flux-system
+  # State in the EKS cluster's S3 bucket, under its own key, with the cluster's DynamoDB lock table. The state
+  # lives outside the cluster, so the Terraform object can be recreated without losing track of the DCs.
   backendConfig:
     customConfiguration: |
       backend "s3" {
@@ -25,6 +34,7 @@ spec:
         dynamodb_table = "${tf_lock_table}"
         encrypt        = true
       }
+  # region, owner_email and eks_cluster_name come straight from the tf-config ConfigMap.
   varsFrom:
     - kind: ConfigMap
       name: tf-config

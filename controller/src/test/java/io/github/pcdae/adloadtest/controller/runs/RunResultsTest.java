@@ -12,6 +12,10 @@ import org.junit.jupiter.api.Test;
 import io.github.pcdae.adloadtest.controller.store.RunTransaction;
 import io.micronaut.json.JsonMapper;
 
+/**
+ * Parsing of a results folder, using the small sample in src/test/resources/runs/sample: per-transaction
+ * statistics from report/statistics.json, and the sample window and steady state from results.jtl.
+ */
 class RunResultsTest {
 
     private static final Path RUN = Path.of("src/test/resources/runs/sample");

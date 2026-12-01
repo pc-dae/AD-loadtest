@@ -1,20 +1,26 @@
 # DC metrics for the load-test dashboard and run comparisons: Telegraf reads the system, LSASS, NTDS
 # (LDAP), Netlogon (NTLM) and authentication counters and serves them on :${metrics_port} for the
-# cluster's Telegraf to scrape. A failure here is logged and retried at the next boot; it never stops
-# the domain controller set-up.
+# chart's Prometheus to scrape (dcMetrics). A failure here is logged and retried at the next boot; it
+# never stops the domain controller set-up.
+# Inlined into dc1.ps1.tftpl and dc-replica.ps1.tftpl, so it runs on every boot once the server is a DC.
 try {
+    # The service's existence marks a completed install; later boots only make sure it's running.
     if (-not (Get-Service telegraf -ErrorAction SilentlyContinue)) {
         $TelegrafVersion = '${telegraf_version}'
         $TelegrafSha256 = '${telegraf_sha256}'
         $TelegrafDir = 'C:\Program Files\Telegraf'
         $zip = "$env:TEMP\telegraf.zip"
+        # Windows PowerShell 5.1 may not offer TLS 1.2 by default, which the download site requires.
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -UseBasicParsing -OutFile $zip `
             -Uri "https://dl.influxdata.com/telegraf/releases/telegraf-$($TelegrafVersion)_windows_amd64.zip"
+        # Pinned version and hash (variables.tf), so a tampered or changed download is never installed.
         if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $TelegrafSha256) { throw 'Telegraf download failed its SHA-256 check' }
         Expand-Archive -Path $zip -DestinationPath "$env:TEMP\telegraf" -Force
         New-Item -ItemType Directory -Force -Path $TelegrafDir | Out-Null
         Copy-Item "$env:TEMP\telegraf\telegraf-$TelegrafVersion\telegraf.exe" $TelegrafDir -Force
+        # Plain ASCII, with no byte-order mark for Telegraf's TOML parser to trip over.
+        # Instances "------" selects counter objects that have no instances.
         Set-Content -Path "$TelegrafDir\telegraf.conf" -Encoding ASCII -Value @'
 [agent]
   interval = "5s"
@@ -59,6 +65,8 @@ try {
     Counters = ["Semaphore Waiters", "Semaphore Holders", "Semaphore Timeouts", "Average Semaphore Hold Time"]
     Measurement = "win_netlogon"
 '@
+        # Registers an automatically started Windows service. Windows Firewall blocks inbound connections by
+        # default, so the metrics port is opened here; the security group still limits it to the VPC.
         & "$TelegrafDir\telegraf.exe" --service install --config "$TelegrafDir\telegraf.conf"
         New-NetFirewallRule -DisplayName 'Telegraf metrics' -Direction Inbound -Protocol TCP `
             -LocalPort ${metrics_port} -Action Allow | Out-Null

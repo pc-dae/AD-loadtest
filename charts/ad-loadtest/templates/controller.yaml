@@ -1,3 +1,10 @@
+{{- /*
+The web controller: Micronaut API, React UI and the JMeter client in one pod, from the
+ad-loadtest-jmeter image with the entrypoint replaced by the controller jar. With
+generators.replicas = 0 the controller's own JMeter generates the load; otherwise it drives the
+generator pods over RMI and collects their samples. Port 9270 serves live results while a run is
+in progress, 9271 the local JVM's CPU and memory; Prometheus scrapes both through this Service.
+*/ -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,6 +24,7 @@ spec:
       nodePort: {{ .Values.controller.service.nodePort }}
       {{- end }}
 ---
+{{- /* JMeter results and HTML reports for every run (results/<run id>), kept across restarts. */}}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -43,6 +51,7 @@ spec:
       labels:
         {{- include "adlt.labels" . | nindent 8 }}
         app.kubernetes.io/component: controller
+      {{- /* Restart the pod when the target profile or krb5.conf template changes. */}}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
     spec:

@@ -1,5 +1,7 @@
 # Written to the ad-loadtest-ad-outputs Secret by tofu-controller (see ../flux/ad.yaml) and copied to
-# the app's namespace, where the chart uses adminPassword and testUserPassword (secrets.existingSecret).
+# the app's namespace as ad-loadtest-ad (see ../flux/secrets.yaml). The chart reads adminPassword and
+# testUserPassword from it (secrets.existingSecret) and the DC list from dc_ips (dc.hostsSecretKey).
+# dc1_ip and instance_ids are there for people and scripts.
 
 output "adminPassword" {
   description = "Domain Administrator password"

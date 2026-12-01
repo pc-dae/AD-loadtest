@@ -17,6 +17,9 @@ import io.github.pcdae.adloadtest.common.UserProfile;
  * Authentication: opens a fresh connection and performs a simple bind as the test user.
  * The sample time covers TCP connect, TLS handshake (when enabled) and the bind itself,
  * which is what an application doing "LDAP authentication" pays per login.
+ *
+ * <p>In {@code jmeter/ad-auth.jmx} it is the "LDAP bind" sampler, the first protocol step in the LDAP
+ * thread group after the pacing step. Connection settings come from {@link LdapSupport}.
  */
 public class LdapBindSampler extends AbstractJavaSamplerClient {
 
@@ -33,6 +36,7 @@ public class LdapBindSampler extends AbstractJavaSamplerClient {
         return args;
     }
 
+    /** Resolves this thread's DC and TLS settings once; a bad setting fails the thread at start. */
     @Override
     public void setupTest(JavaSamplerContext ctx) {
         try {
@@ -42,6 +46,10 @@ public class LdapBindSampler extends AbstractJavaSamplerClient {
         }
     }
 
+    /**
+     * One sample: connect, bind, close. A new connection every time, so each sample pays for the TCP and
+     * TLS set-up and AD sees a new logon rather than a re-bind on a pooled connection.
+     */
     @Override
     public SampleResult runTest(JavaSamplerContext ctx) {
         String bindName = ldap.bindName(ctx.getParameter("username"));
@@ -53,6 +61,9 @@ public class LdapBindSampler extends AbstractJavaSamplerClient {
         } catch (LDAPException e) {
             String code = LdapSupport.code(e);
             String message = LdapSupport.message(e);
+            // AD answers a wrong password, disabled or expired account all with invalidCredentials (49),
+            // so only that code is a directory rejection; anything else (timeout, connect error) is a
+            // failure whatever the profile.
             return e.getResultCode() == ResultCode.INVALID_CREDENTIALS
                     ? profile.rejected(result, code, message)
                     : Results.fail(result, code, message);

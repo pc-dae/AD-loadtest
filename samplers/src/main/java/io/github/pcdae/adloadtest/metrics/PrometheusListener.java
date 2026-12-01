@@ -32,11 +32,21 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry;
  * In distributed mode JMeter runs listeners in the client, which receives every generator's samples,
  * so one endpoint covers the whole run. The server lingers after the test ends so Prometheus can
  * scrape the final counts.
+ *
+ * <p>In {@code jmeter/ad-auth.jmx} it is the "Prometheus metrics" Backend Listener at test-plan level.
+ * The {@code transaction} label is the sample label, i.e. the sampler name plus any profile suffix set by
+ * {@link io.github.pcdae.adloadtest.common.UserProfile}, such as "LDAP bind [heavy]". The pacing steps
+ * are ignored samples and never reach the listener. The {@code run} and {@code label} values come from
+ * the {@code run.id} and {@code run.label} properties that the controller sets for each run; runs started
+ * without them (e.g. {@code make test}) report {@code run="cli"}.
+ *
+ * <p>A new registry and HTTP server are created for every run, so counters start from zero each time.
  */
 public class PrometheusListener extends AbstractBackendListenerClient {
 
     /** Remote samples' thread names start with the generator's host name, e.g. "gen1-LDAP 1-3". */
     private static final Pattern REMOTE_THREAD = Pattern.compile("^(\\S+)-\\S+ \\d+-\\d+$");
+    /** Histogram bucket upper bounds in seconds, from 1 ms to 30 s. */
     private static final double[] BUCKETS = {
         0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30};
 
@@ -58,13 +68,16 @@ public class PrometheusListener extends AbstractBackendListenerClient {
         return args;
     }
 
+    /** Registers the metrics, marks the run as in progress and starts the HTTP endpoint. */
     @Override
     public void setupTest(BackendListenerContext context) throws Exception {
         PrometheusRegistry registry = new PrometheusRegistry();
+        // Counter names are given without "_total"; the client library appends it when exporting.
         samples = Counter.builder().name("adlt_samples").help("Samples by transaction and result (ok or ko)")
                 .labelNames("transaction", "result").register(registry);
         errors = Counter.builder().name("adlt_errors").help("Failed samples by transaction and response code")
                 .labelNames("transaction", "code").register(registry);
+        // Classic (fixed-bucket) histogram only, so Grafana can use histogram_quantile over _bucket series.
         responseTime = Histogram.builder().name("adlt_response_time_seconds").help("Sample response time")
                 .labelNames("transaction").classicOnly().classicUpperBounds(BUCKETS).register(registry);
         threads = Gauge.builder().name("adlt_threads_active").help("Active virtual users per load generator")
@@ -78,6 +91,7 @@ public class PrometheusListener extends AbstractBackendListenerClient {
         server = HTTPServer.builder().port(context.getIntParameter("port", 9270)).registry(registry).buildAndStart();
     }
 
+    /** Called by JMeter with batches of sample results; updates the metrics for each one. */
     @Override
     public void handleSampleResults(List<SampleResult> results, BackendListenerContext context) {
         for (SampleResult r : results) {
@@ -88,11 +102,18 @@ public class PrometheusListener extends AbstractBackendListenerClient {
                 errors.labelValues(tx, code == null || code.isBlank() ? "none" : code).inc();
             }
             responseTime.labelValues(tx).observe(r.getTime() / 1000.0);
+            // getAllThreads() is the number of active threads in the JVM that took the sample, so the
+            // latest sample from each generator sets that generator's gauge. Local samples have no
+            // host prefix and are reported as "local".
             Matcher m = REMOTE_THREAD.matcher(String.valueOf(r.getThreadName()));
             threads.labelValues(m.matches() ? m.group(1) : "local").set(r.getAllThreads());
         }
     }
 
+    /**
+     * Marks the run finished, then keeps serving for {@code lingerMs} so Prometheus gets at least one
+     * scrape of the final counts before the endpoint closes.
+     */
     @Override
     public void teardownTest(BackendListenerContext context) throws Exception {
         runInfo.labelValues(runId, runLabel).set(0);

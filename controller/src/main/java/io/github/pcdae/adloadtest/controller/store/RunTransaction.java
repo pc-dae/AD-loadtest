@@ -6,7 +6,14 @@ import io.micronaut.data.annotation.Id;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.serde.annotation.Serdeable;
 
-/** One transaction's results in a run, from the JMeter report; name "Total" covers the whole run. */
+/**
+ * One transaction's results in a run, from the JMeter report; name "Total" covers the whole run.
+ *
+ * <p>A row of {@code run_transaction}, read from the report's statistics.json by {@code RunResults}.
+ * The name is the sampler label, for example {@code LDAP bind} or {@code Kerberos TGT (AS) [heavy]}.
+ * Response times are in ms; the percentiles are exact, as JMeter computes them from every sample.
+ * Every figure is nullable because the report may leave one out.
+ */
 @Serdeable
 @MappedEntity("run_transaction")
 public record RunTransaction(

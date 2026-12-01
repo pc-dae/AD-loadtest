@@ -17,7 +17,14 @@ import com.unboundid.util.ssl.TrustStoreTrustManager;
 import io.github.pcdae.adloadtest.common.Generators;
 import io.github.pcdae.adloadtest.common.Params;
 
-/** Connection settings shared by the LDAP samplers. Each thread uses one DC from {@code ad.host}. */
+/**
+ * Connection settings shared by the LDAP samplers. Each thread uses one DC from {@code ad.host}.
+ *
+ * <p>Each {@link LdapBindSampler} and {@link LdapAuthzSampler} instance (one per JMeter thread) builds
+ * one of these in {@code setupTest}, so the socket factory, TLS trust and timeouts are worked out once
+ * per thread, while every sample still opens its own connection with {@link #connect()}. Also maps
+ * UnboundID exceptions to the sample's response code and message.
+ */
 final class LdapSupport {
 
     static final String HOST = "ad.host";
@@ -45,6 +52,9 @@ final class LdapSupport {
         baseDn = Params.get(ctx, BASE_DN, "DC=lab,DC=local");
 
         if (tls) {
+            // LDAPS (TLS from the first byte, not StartTLS). Trust every certificate unless
+            // ldap.trustAll=false and a truststore is given, since the lab DCs use self-signed or
+            // private-CA certificates.
             String truststore = Params.get(ctx, TRUSTSTORE, "");
             SSLUtil ssl = Params.getBool(ctx, TRUST_ALL, true) || truststore.isEmpty()
                     ? new SSLUtil(new TrustAllTrustManager())
@@ -61,6 +71,7 @@ final class LdapSupport {
         options.setUseSynchronousMode(true);
     }
 
+    /** The connection parameters a new LDAP sampler shows in the JMeter GUI, each backed by its property. */
     static void addDefaults(Arguments args) {
         Params.addPropertyBacked(args, HOST, "dc1.lab.local");
         Params.addPropertyBacked(args, PORT, "636");
@@ -69,14 +80,20 @@ final class LdapSupport {
         Params.addPropertyBacked(args, UPN_SUFFIX, "lab.local");
     }
 
+    /** Opens a new connection to this thread's DC: TCP connect plus, with TLS, the handshake. */
     LDAPConnection connect() throws LDAPException {
         return new LDAPConnection(socketFactory, options, host, port);
     }
 
+    /** The LDAP result code as a response code, e.g. "invalid credentials" becomes INVALID_CREDENTIALS. */
     static String code(LDAPException e) {
         return e.getResultCode().getName().toUpperCase().replace(' ', '_');
     }
 
+    /**
+     * The server's diagnostic message when there is one. On Windows AD it carries the sub-status, e.g.
+     * "data 52e" (wrong password), "data 533" (disabled) or "data 701" (expired).
+     */
     static String message(LDAPException e) {
         return e.getDiagnosticMessage() != null ? e.getDiagnosticMessage() : e.getMessage();
     }

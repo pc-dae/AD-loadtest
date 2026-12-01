@@ -1,3 +1,9 @@
+{{- /*
+In-chart PostgreSQL 16 (postgres.enabled) for test configurations and run results. Set
+postgres.enabled=false and postgres.externalUrl for a managed database instead. The password
+Secret is created only when postgres.existingSecret is empty. PGDATA is a subdirectory of the
+volume so initdb never sees a non-empty mount point (some volumes have lost+found at the root).
+*/ -}}
 {{- if .Values.postgres.enabled }}
 # Test configurations and results: the controller's run history (schema managed by Flyway).
 {{- if not .Values.postgres.existingSecret }}

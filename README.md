@@ -1,5 +1,5 @@
-> **Confidentiality:** Internal
-> **Document status:** DRAFT - UNREVIEWED
+CONFIDENTIALITY: PUBLIC
+STATUS: DRAFT - UNREVIEWED
 
 # AD-loadtest
 
@@ -13,6 +13,23 @@ It runs in three ways, all from the same images and test plan:
 | **kind** (via [aws-ad-loadtest](https://github.com/pc-dae-gitops/aws-ad-loadtest) and mac-k8s `setup.sh --kind`) | Samba 4 AD DC pod | Local Kubernetes with Flux, the same chart that runs on EKS |
 | **AWS** (via [aws-ad-loadtest](https://github.com/pc-dae-gitops/aws-ad-loadtest)) | Windows Server DCs on EC2 | Real numbers; ephemeral, spun up and torn down per session |
 
+## Documentation map
+
+This README is the overview. Each part of the repository has its own README with the detail:
+
+| Read | For |
+|---|---|
+| [samplers/README.md](samplers/README.md) | The custom JMeter samplers: each protocol's flow, error codes, expected outcomes, pacing, Prometheus metrics |
+| [jmeter/README.md](jmeter/README.md) | The test plan's thread groups and every property in `lab.properties` |
+| [controller/README.md](controller/README.md) | The Micronaut backend: REST API, the life of a run, distributed generators, database schema, configuration |
+| [controller/frontend/README.md](controller/frontend/README.md) | The React UI: screens, API calls, how the run form maps to a run |
+| [charts/ad-loadtest/README.md](charts/ad-loadtest/README.md) | The Helm chart: resources, every value, Samba and Windows DC modes |
+| [docker/README.md](docker/README.md) | The images, Samba DC provisioning and seeding, Compose services |
+| [infra/aws/README.md](infra/aws/README.md) | The AWS domain controllers: Terraform, boot sequence, variables, troubleshooting |
+| [bin/README.md](bin/README.md) | The AWS helper scripts |
+| [scripts/README.md](scripts/README.md) | The Grafana dashboard generator |
+| [docs/README.md](docs/README.md) | The diagrams and how to regenerate them |
+
 ## What it measures
 
 | Transaction | Protocol | What happens per sample | Passes when |
@@ -22,7 +39,9 @@ It runs in three ways, all from the same images and test plan:
 | `Kerberos TGT (AS)` | Kerberos | AS-REQ/AS-REP including the pre-authentication round trip | TGT issued |
 | `Kerberos service ticket (TGS)` | Kerberos | TGS-REQ for `kerberos.spn` using that TGT, then builds the AP-REQ (this is where AD assembles the PAC with group memberships) | Service ticket issued |
 | `NTLM SMB session` | NTLMv2 over SMB2 | Session setup with NTLMSSP, tree connect and listing of `netlogon` on the DC | Session established |
-| `Computer Kerberos TGT (AS)` / `… service ticket (TGS)` | Kerberos | The same two steps with a **computer account** (`LTPC00001$`…, from `computers.csv`), as a machine does at boot and for Group Policy. The requirements ask for both user and computer accounts, so it runs by default | TGT and ticket issued |
+| `Computer Kerberos TGT (AS) [computer]` / `… service ticket (TGS) [computer]` | Kerberos | The same two steps with a **computer account** (`LTPC00001$`…, from `computers.csv`), as a machine does at boot and for Group Policy. The requirements ask for both user and computer accounts, so it runs by default | TGT and ticket issued |
+
+![JMeter test plan: one thread group per protocol, each with a CSV of accounts, a pacing step, the protocol's samplers and think time; every sample goes to the Prometheus listener](docs/images/jmeter-plan.png)
 
 One iteration of a protocol's thread group is one **login attempt**: LDAP bind + group check, Kerberos TGT + service ticket, one NTLM session, or one computer logon. Rates and attempt totals count these.
 
@@ -52,24 +71,30 @@ Micronaut 4 is used because Micronaut 5 requires Java 25, and the requirements s
 
 The flow follows the requirements: User → Dashboard → Java backend → test orchestrator → load-generator workers → Active Directory → metrics → dashboard and reports.
 
-```
- browser ──► React UI + Micronaut API :8080 ──► PostgreSQL (configurations, results)
-                     │ orchestrates JMeter (or `make test` from the CLI)
-                     ▼                                   docker network "lab"
- ┌──────────────────────────┐  LDAPS/Kerberos/SMB  ┌──────────────────────┐
- │ JMeter (+ gen1/gen2      │ ───────────────────► │ dc1.lab.local        │
- │ servers) + samplers      │                      │ Samba 4 AD DC        │
- └──────┬───────────────────┘                      └──────────┬───────────┘
-        │ :9270 results, :9271 worker JVM                     │ container CPU/mem
-        ▼                                                     ▼
- ┌──────────────┐ scrapes            ┌──────────────────────────────┐
- │ Prometheus   │◄───────────────────│ Telegraf (Docker) :9273      │
- └──────┬───────┘                    └──────────────────────────────┘
-        ▼
- ┌──────────────┐
- │ Grafana      │  http://localhost:3000/d/ad-loadtest
- └──────────────┘
-```
+![Local architecture: the browser uses the controller's React UI and Micronaut API, which starts JMeter (and optionally the gen1/gen2 JMeter servers) against the Samba DC; Prometheus scrapes JMeter, the generators and Telegraf, and Grafana reads Prometheus](docs/images/architecture-local.png)
+
+| Component | Port | Role |
+|---|---|---|
+| `controller` | 8080 | React UI, Micronaut API and the JMeter that runs the plan (results on 9270, JVM metrics on 9271) |
+| `gen1`, `gen2` | 1099 (RMI) | Optional JMeter servers (`make up-distributed`), driven by the controller's JMeter |
+| `dc1` | 389, 636, 88, 445 (1389, 1636, 1088, 1445 on the Mac) | Samba 4 AD DC for `lab.local`, seeded with test users and computers |
+| `postgres` | 5432 | Run configurations, outcomes, per-transaction results and resource use |
+| `prometheus` | 9090 | Scrapes the load generators and Telegraf |
+| `grafana` | 3000 | The live dashboard, also embedded in the UI |
+| `telegraf` | 9273 | CPU and memory of the DC container, from Docker |
+
+
+### How a run works
+
+![Sequence of a run: the UI posts the form, the API validates it and RunManager starts JMeter, which paces and sends login attempts to the DCs while Prometheus scrapes live metrics; at the end the controller stores the report statistics and resource use in PostgreSQL](docs/images/run-sequence.png)
+
+1. **Configure.** The run form (or `POST /api/runs`) sets the profile, duration, ramp-up, think time and, per protocol, threads, rate and attempts.
+2. **Validate and split.** `RunRequest` checks every field and, for a distributed run, divides threads, rates and attempt totals between the generators.
+3. **Start.** `RunManager` records the run in PostgreSQL and starts JMeter in non-GUI mode with the profile (`-q`) and the run's settings (`-J`). With generators, it adds `-R` (the servers) and `-G` (properties sent to them).
+4. **Generate load.** Each thread takes the next account from its CSV, waits for its turn in the pacing step, then makes one login attempt with fresh connections, so every attempt reaches a DC. Results go to `results.jtl` and, live, to the Prometheus listener.
+5. **Watch.** The UI polls `/api/status` for JMeter's 5-second summaries and console; Grafana shows the same run from Prometheus.
+6. **Finish.** The run ends on `duration`, on the attempt totals, or on Stop. JMeter writes its HTML report.
+7. **Store.** The controller saves the report's per-transaction statistics and queries Prometheus for DC and generator resource use over the run's steady state.
 
 At the end of each run the controller stores the JMeter report's per-transaction statistics in PostgreSQL. It also queries Prometheus for DC and load-generator resource use over the run's steady state and stores that too. Run history and comparisons therefore come from the database, not from Prometheus retention.
 
@@ -104,7 +129,7 @@ The controller exposes a small JSON API, which is also useful for scripting:
 | `GET /api/status` | Current or last run, live stats, console tail |
 | `GET /api/runs` | Run history, from PostgreSQL |
 | `GET /api/runs/{id}` | One run with its per-transaction results and DC/worker resource use |
-| `POST /api/runs` | Start a run; JSON or form fields `profile, label, duration, rampup, thinkMs, authzBindAs`, per protocol (`ldap`, `kerberos`, `ntlm`, `computer`) `<p>Threads, <p>Rate, <p>Attempts`, and `badPasswordPct, badPasswordMaxPerUser, targetHosts, generators` |
+| `POST /api/runs` | Start a run; JSON or form fields `profile` (default `lab.properties` if it exists, otherwise the first profile), `label, duration, rampup, thinkMs, authzBindAs`, per protocol (`ldap`, `kerberos`, `ntlm`, `computer`) `<p>Threads, <p>Rate, <p>Attempts`, and `badPasswordPct, badPasswordMaxPerUser, targetHosts, generators` |
 | `GET /api/compare?a=<run>&b=<run>` | Two finished runs side by side |
 | `POST /api/runs/stop` | Stop the current run |
 | `GET /api/profiles` | Available target profiles |
@@ -117,7 +142,7 @@ curl -X POST localhost:8080/api/runs -d 'label=10k-5min&duration=330&ldapThreads
 
 To work on the UI with hot reload, run `npm install && npm run dev` in `controller/frontend` against a controller on port 8080.
 
-The controller has no authentication. It is published on loopback only, so put it behind authentication before exposing it anywhere else.
+The controller has no authentication. Compose publishes it on loopback only; the chart's ingress publishes it to anyone who can reach the ingress, so put authentication in front of it anywhere but a private lab.
 
 ### From the command line
 
@@ -147,6 +172,7 @@ These are JMeter properties (see `jmeter/lab.properties`), and the web form sets
 | `<protocol>.iterations` | Total attempts for the run. The protocol's threads stop once all have started, so the run ends on the count or on `duration`, whichever comes first. Together with a rate this gives requirements such as *10,000 attempts in 5 minutes* or *100,000 in 15 or 30 minutes*. |
 | `badPassword.percent` | Share of attempts sent with a wrong password, labelled `[bad-password]` and expected to be **rejected** (a rejection passes, an acceptance fails). |
 | `badPassword.maxPerUser` | Cap on bad attempts per user in a run, per load generator. **Set it below the domain's lockout threshold** on any domain with lockout; the lab domains have lockout turned off. |
+| Both `0` | The defaults. **Rate 0** means no pacing: each thread starts its next attempt as soon as the last ends, so throughput is roughly threads ÷ response time. **Attempts 0** means no total: the protocol runs until `duration` ends. |
 | `ad.host` | One DC or several, comma separated. Each thread sticks to one DC, as a Windows client does once the DC locator has chosen. Kerberos uses the first DC in the list as its KDC (Java only fails over, it doesn't balance), so each load generator starts the list at a different DC. The krb5.conf is generated from this list; set `kerberos.config=file` to use your own. |
 
 The `<protocol>` prefixes are `ldap`, `kerberos`, `ntlm` and `computer`. Expected rejections (disabled, expired, bad password) count as passes, so the error rate measures real failures only.
@@ -172,6 +198,8 @@ For each DC it shows resource use over each run's steady state (after ramp-up):
 Run start and end appear as annotations on the Grafana dashboard, titled with the run id and label, and the comparison links to each run's time window. For a fair comparison, keep the threads, rate, attempts and target DCs the same across both runs.
 
 ## Running in Kubernetes
+
+![Kubernetes deployment: Flux takes image tags and values from aws-ad-loadtest and the chart from this repository's main branch, and deploys the controller, generators, PostgreSQL, Prometheus, Grafana and, on kind, the Samba DC; on EKS the load goes to the Windows DCs](docs/images/kubernetes.png)
 
 Clusters aren't created from this repository. mac-k8s creates them, driven by the config repository [pc-dae-gitops/aws-ad-loadtest](https://github.com/pc-dae-gitops/aws-ad-loadtest):
 
@@ -268,6 +296,18 @@ For ad-hoc debugging, the DC is also reachable from the Mac on loopback: LDAP `1
 - **Domain controllers (Windows):** CPU, LSASS CPU and memory, Kerberos and NTLM authentications, LDAP binds and searches, ATQ latency and Netlogon semaphore waiters, per DC (AWS, from Telegraf on each DC)
 - **Annotations** mark each run's start and end with its id and label
 
+### Where the numbers come from
+
+![Metrics flow: samplers feed the Prometheus listener and results.jtl; Prometheus also scrapes worker JVM metrics and the DCs; Grafana reads Prometheus; at the end of a run the controller stores report statistics and steady-state resource use in PostgreSQL](docs/images/metrics-flow.png)
+
+| Source | Endpoint | Used for |
+|---|---|---|
+| `PrometheusListener` in each JMeter | `:9270/metrics` | Live samples, errors by code, response-time histograms, active threads and the run annotations (`adlt_run_info`) |
+| `WorkerMetrics` in each JMeter | `:9271/metrics` | Load-generator CPU and memory, so you can tell when the generator is the bottleneck |
+| Telegraf on each Windows DC | `:9273/metrics` | DC performance counters (AWS) |
+| Telegraf (Docker) or cAdvisor | `:9273` or the kubelet | Samba DC container CPU and memory |
+| JMeter HTML report | `report/statistics.json` | Exact per-transaction statistics and percentiles, stored in PostgreSQL |
+
 The dashboard is generated by `scripts/gen_dashboard.py`; edit that and re-run it rather than the JSON.
 
 Each transaction keeps a fixed colour on every panel.
@@ -289,6 +329,7 @@ infra/aws/flux/                            tofu-controller Terraform object and 
 bin/                                       aws-status.sh, aws-dc.sh, aws-teardown.sh
 scripts/gen_dashboard.py                   Generates the Grafana dashboard JSON
 docker/grafana/, docker/prometheus/, docker/telegraf/   Compose-mode Grafana, Prometheus and container metrics
+docs/diagrams/, docs/images/               Mermaid diagram sources and the rendered PNGs (make diagrams)
 ```
 
 ## Known limitations
@@ -304,9 +345,12 @@ docker/grafana/, docker/prometheus/, docker/telegraf/   Compose-mode Grafana, Pr
 - **No authentication on the controller.** Publish it on loopback only (as Compose does), or put it behind an authenticating ingress.
 - **NTLM is tested over SMB**, not HTTP. Application-level NTLM/Negotiate to IIS arrives with phase 2.
 - **Computer logons use dedicated test accounts.** The requirements mention existing computer accounts, but a real machine's password is random and changes automatically, and resetting it breaks that machine's trust with the domain. The client needs to confirm that dedicated test computer accounts are acceptable, alongside the question on dedicated user accounts.
+- **Think time applies before every sampler.** The think-time timer sits at thread-group level, so JMeter applies `think.ms` before the pacing step and before each sampler, two or three times per login attempt. Use a rate rather than think time to shape load.
 - **LDAP binds are simple binds over TLS.** SASL/GSSAPI (Kerberos-authenticated LDAP) binds are not yet implemented.
 
 ## AWS
+
+![AWS: the kind management cluster creates EKS; tofu-controller on EKS applies infra/aws/ad to create the Windows DCs in private subnets, writes their passwords and IPs to a Secret the chart uses, and Systems Manager gives access to the DCs](docs/images/aws.png)
 
 The cluster lifecycle is managed from the config repository [pc-dae-gitops/aws-ad-loadtest](https://github.com/pc-dae-gitops/aws-ad-loadtest), using mac-k8s. Its README has the up, use and tear-down steps. This repository provides what that config repository deploys:
 
@@ -328,7 +372,7 @@ On first boot, each DC runs a PowerShell script (`infra/aws/ad/*.ps1.tftpl`). Th
 - **DC2** waits for DC1, then joins as a replica. Set `ad_dc_count: "1"` to save cost.
 - **Both** install Telegraf (version pinned and SHA-256 checked) as a service that serves the DC's performance counters on port 9273. The chart's Prometheus scrapes them for the dashboard, and the controller stores each run's averages for comparisons. Only the VPC can reach the port.
 
-Terraform generates the passwords and puts them in the outputs Secret. They're also passed in the instance user data, because the `tf-runner` role only has EC2 permissions, so there's no instance profile for Parameter Store. That's fine for a disposable lab and not for anything real. A new AMI or a script change never replaces a running DC (`ignore_changes`).
+Terraform generates the passwords and puts them in the outputs Secret. They're also passed to the DCs in the instance user data rather than through a secrets store. That's fine for a disposable lab and not for anything real. The DCs' instance profile only adds Systems Manager access, for `bin/aws-dc.sh`. See [infra/aws/README.md](infra/aws/README.md) for the full boot sequence. A new AMI or a script change never replaces a running DC (`ignore_changes`).
 
 ### Cost guard rails
 
@@ -342,3 +386,33 @@ The sandbox account is limited to 6 days and $75. Running everything costs about
 | NAT gateway and NLB | $0.08/h |
 
 Use it in sessions and tear down in between. `bin/aws-status.sh` shows anything left running.
+
+---
+
+## Document Provenance
+
+### AI Generation Disclosure
+
+| Field | Value |
+|---|---|
+| AI Involvement | Co-authored |
+| AI Model | Claude Opus 5.5 (claude-opus-5-5) |
+| AI Platform | Claude Code (Anthropic) |
+| Human Accountable | Paul Carlton, Daemon Solutions |
+| Date of Generation | 01 December 2026 |
+| Document Status | DRAFT - UNREVIEWED |
+| Human Oversight Record | Unreviewed |
+| Personal Data Flag | No personal data. Test accounts are synthetic. |
+| Intended Audience | Engineers and stakeholders working on AD-loadtest; public repository |
+| Known Limitations | Describes AD-loadtest 0.5.0. Windows DC behaviour and metrics are not yet verified end to end on AWS. |
+| Confidentiality Classification | PUBLIC |
+| Version | v0.5 |
+
+### Input Document Register
+
+| Ref | Document Title | Document Type | Author / Source | Date | Classification | How Used |
+|---|---|---|---|---|---|---|
+| IDR-001 | Client requirements analysis (not published) | Report | Client | November 2026 | Confidential | Requirements the repository is built against: protocols, load shapes, metrics, proposed stack. Referenced, not reproduced |
+| IDR-002 | AD-loadtest source code, chart, Terraform and test plan | Code File | pc-dae/AD-loadtest | 01 December 2026 | Public | Source of every behaviour described |
+| IDR-003 | pc-dae-gitops/aws-ad-loadtest apps.yaml | Code File | pc-dae-gitops | 01 December 2026 | Internal | How the chart and images are deployed on kind and EKS |
+| IDR-004 | Conversations with Paul Carlton | Conversation | Paul Carlton, Claude | 25 November – 01 December 2026 | Internal | Design decisions, requests for features and documentation |

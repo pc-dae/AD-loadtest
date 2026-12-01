@@ -1,0 +1,17 @@
+flowchart TB
+  tp["Test plan: ad-auth.jmx<br/>properties from lab.properties / -J / -G"]
+  subgraph ldap["Thread group LDAP<br/>ldap.threads (5)"]
+    l0["CSV: users.csv"] --> l1["Pacing<br/>ldap.rate, ldap.iterations"] --> l2["LDAP bind<br/>LdapBindSampler"] --> l3["LDAP authz (group in chain)<br/>LdapAuthzSampler"] --> l4["Think time<br/>think.ms"]
+  end
+  subgraph krb["Thread group Kerberos<br/>kerberos.threads (5)"]
+    k0["CSV: users.csv"] --> k1["Pacing"] --> k2["Kerberos TGT (AS)<br/>KerberosTgtSampler"] --> k3["Kerberos service ticket (TGS)<br/>KerberosServiceTicketSampler"] --> k4["Think time"]
+  end
+  subgraph comp["Thread group Computers<br/>computer.threads (5)"]
+    c0["CSV: computers.csv<br/>LTPC00001$ ..."] --> c1["Pacing"] --> c2["Computer Kerberos TGT (AS)"] --> c3["Computer Kerberos service ticket (TGS)"] --> c4["Think time"]
+  end
+  subgraph ntlm["Thread group NTLM<br/>ntlm.threads (5)"]
+    n0["CSV: users.csv"] --> n1["Pacing"] --> n2["NTLM SMB session<br/>NtlmSmbSampler"] --> n3["Think time"]
+  end
+  bl["Backend listener: Prometheus metrics<br/>PrometheusListener :9270"]
+  tp --> ldap & krb & comp & ntlm
+  ldap & krb & comp & ntlm -.every sample.-> bl

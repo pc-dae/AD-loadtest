@@ -1,4 +1,7 @@
 # Build context is the repository root. One image serves both the CLI runner and the web controller.
+# It is also the image of the JMeter servers used as extra load generators, and of the chart's
+# prepare init container. Three stages: build (Maven: samplers and controller, including the React
+# UI), jmeter (download and verify Apache JMeter) and the runtime image.
 # The jar is platform-independent: always build it natively, even for cross-platform images.
 FROM --platform=$BUILDPLATFORM maven:3-eclipse-temurin-21 AS build
 # The Node.js that Maven installs to build the React UI needs libatomic.
@@ -36,8 +39,12 @@ COPY --from=build /src/samplers/target/ad-loadtest.jar ${JMETER_HOME}/lib/ext/
 COPY --from=build /src/controller/target/ad-loadtest-controller.jar /opt/ad-loadtest/controller.jar
 # Baked-in test plan so Kubernetes deployments only need to supply properties and krb5.conf.
 COPY jmeter/ad-auth.jmx /opt/ad-loadtest/plan/ad-auth.jmx
+# KRB5_CONF defaults to the mounted /config/krb5.conf. HEAP is read by JMeter's start script.
 ENV PATH="${JMETER_HOME}/bin:${PATH}" \
     KRB5_CONF=/config/krb5.conf \
     HEAP="-Xms512m -Xmx2g"
 WORKDIR /work
+# Default entrypoint is JMeter itself, with the Kerberos settings the samplers need passed through
+# JVM_ARGS (JVM_EXTRA appends more), so `docker compose run jmeter -n -t ...` takes JMeter arguments.
+# The "jmeter" after the script is $0, so "$@" holds only the arguments given to the container.
 ENTRYPOINT ["/bin/sh", "-c", "export JVM_ARGS=\"-Djava.security.krb5.conf=${KRB5_CONF} -Djavax.security.auth.useSubjectCredsOnly=true ${JVM_EXTRA:-}\"; exec jmeter \"$@\"", "jmeter"]

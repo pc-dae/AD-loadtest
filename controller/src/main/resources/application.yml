@@ -1,7 +1,10 @@
+# Controller configuration. Every value of the form ${NAME:default} can be set with the environment
+# variable NAME; Compose (docker-compose.yml) and the Helm chart (templates/controller.yaml) do so.
 micronaut:
   application:
     name: ad-loadtest-controller
   server:
+    # HTTP port for the API, the React UI and the results folders.
     port: ${PORT:8080}
   router:
     static-resources:
@@ -14,17 +17,28 @@ micronaut:
         paths: file:${RESULTS_DIR:/results}
         mapping: /results/**
 
+# Bound to ControllerConfig.
 adloadtest:
+  # Folder holding the test plan, the target profiles (*.properties) and krb5.conf (./jmeter in Compose).
   config-dir: ${CONFIG_DIR:/config}
+  # One sub-folder per run: results.jtl, jmeter.log and report/. Also served under /results/.
   results-dir: ${RESULTS_DIR:/results}
+  # JMeter installation; the controller runs bin/jmeter and, to stop a run, bin/shutdown.sh.
   jmeter-home: ${JMETER_HOME:/opt/apache-jmeter}
+  # Test plan, relative to config-dir.
   plan: ${PLAN:ad-auth.jmx}
+  # Kerberos configuration passed to JMeter's JVM; empty means <config-dir>/krb5.conf.
   krb5-conf: ${KRB5_CONF:}
+  # Comma-separated JMeter servers used as load generators; empty means JMeter runs the load itself.
   remote-hosts: ${REMOTE_HOSTS:}
+  # Name the JMeter servers use to call the controller back over RMI (java.rmi.server.hostname).
   rmi-hostname: ${RMI_HOSTNAME:}
+  # Browser-facing Grafana URL, for the dashboard embedded in the UI.
   grafana-url: ${GRAFANA_URL:`http://localhost:3000`}
+  # Prometheus base URL for capturing DC and worker resource use at the end of a run; empty disables it.
   prometheus-url: ${PROMETHEUS_URL:}
 
+# PostgreSQL holding run configurations and results.
 datasources:
   default:
     url: ${DATABASE_URL:`jdbc:postgresql://localhost:5432/adloadtest`}
@@ -34,11 +48,13 @@ datasources:
     db-type: postgres
     dialect: POSTGRES
 
+# Apply the schema migrations in db/migration at start-up.
 flyway:
   datasources:
     default:
       enabled: true
 
+# GET /health, used by the chart's liveness and readiness probes.
 endpoints:
   health:
     enabled: true

@@ -1,0 +1,29 @@
+flowchart LR
+  mac["Mac<br/>mac-k8s setup.sh<br/>--kind --target eks"]
+  subgraph kind["kind management cluster"]
+    fluxk["Flux +<br/>tofu-controller"]
+  end
+  subgraph aws["AWS sandbox account (6 days, $75)"]
+    direction LR
+    subgraph eks["EKS cluster"]
+      direction TB
+      fluxe["Flux + tofu-controller"]
+      tfobj["Terraform object ad-loadtest-ad<br/>infra/aws/flux, approvePlan: auto"]
+      sec["Secret ad-loadtest-ad<br/>passwords, dc_ips"]
+      appk["ad-loadtest chart<br/>controller, JMeter,<br/>Prometheus, Grafana"]
+      fluxe --> tfobj -->|outputs| sec --> appk
+    end
+    subgraph priv["Private subnets, AD ports open to the VPC only"]
+      direction TB
+      dc1["DC1 Windows Server 2022<br/>forest lab.local, enterprise CA,<br/>users, groups, 100 computers,<br/>Telegraf :9273"]
+      dc2["DC2 replica<br/>(ad_dc_count = 2)"]
+      dc2 -.joins.-> dc1
+    end
+    s3[("S3 state<br/>+ DynamoDB lock")]
+    ssm["Systems Manager<br/>bin/aws-dc.sh<br/>log / shell / rdp"]
+  end
+  mac --> fluxk -->|creates| eks
+  tfobj -->|"tofu apply infra/aws/ad"| priv
+  tfobj <-->|state| s3
+  appk -->|"LDAP(S), Kerberos, SMB,<br/>scrape :9273"| priv
+  ssm -.-> priv

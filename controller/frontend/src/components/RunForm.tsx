@@ -1,17 +1,37 @@
+// New-run form: target profile, duration, ramp-up, label, per-protocol load,
+// failure-test settings, target DCs, load-generator count, think time and the
+// authorisation lookup mode, plus Start and Stop buttons.
+//
+// API calls:
+//   POST /api/runs       Start: sends the form as a JSON RunRequest
+//   POST /api/runs/stop  Stop: asks the current run to stop gracefully
+//
+// The controller does the authoritative validation (RunRequest.fromForm) and
+// returns { error } on failure, which is shown under the form. The input
+// min/max values here mirror the backend's limits so most mistakes are caught
+// by the browser first.
 import { useState, type FormEvent } from 'react';
 import { postJson } from '../api';
 import { fmt, fmtDuration, profileName } from '../format';
 import { PROTOCOLS, type Protocol } from '../types';
 
 interface Props {
+  /** Profile file names from GET /api/profiles. */
   profiles: string[];
+  /** Remote load-generator hosts from GET /api/config; empty when JMeter runs in the controller. */
   generators: string[];
+  /** Run state from GET /api/status; the form is locked unless it is `idle`. */
   state: string;
+  /** Called after the controller accepts a run, so App refreshes the history. */
   onStarted: () => void;
 }
 
+/** Threads, target rate (attempts/s) and attempt total for each protocol. */
 type Load = Record<Protocol, { threads: number; rate: number; attempts: number }>;
 
+// 5 threads per protocol, unpaced (rate 0) and with no attempt limit (0), so the
+// run ends on its duration. Matches the backend defaults; computers have had
+// 5 threads like the others since 0.5.0.
 const DEFAULT_LOAD: Load = {
   ldap: { threads: 5, rate: 0, attempts: 0 },
   kerberos: { threads: 5, rate: 0, attempts: 0 },
@@ -19,7 +39,14 @@ const DEFAULT_LOAD: Load = {
   computer: { threads: 5, rate: 0, attempts: 0 },
 };
 
-/** Plain-language check of the load: how long the attempts take at the target rate. */
+/**
+ * Plain-language check of the load: how long the attempts take at the target rate.
+ * Shown live under the load table so the user can see what a rate/attempts
+ * combination means before starting. Protocols with no threads, or with neither
+ * a rate nor an attempt total (unpaced until the duration ends), are left out.
+ * A rate with attempts warns when the attempts need longer than the duration,
+ * because the duration ends the run first.
+ */
 function loadSummary(load: Load, duration: number): string {
   const lines: string[] = [];
   for (const [key, name] of PROTOCOLS) {
@@ -54,9 +81,12 @@ export default function RunForm({ profiles, generators, state, onStarted }: Prop
   const [submitting, setSubmitting] = useState(false);
 
   const busy = state !== 'idle';
+  // Until the user picks one, default to lab.properties when present, else the first profile.
   const selectedProfile = profile || (profiles.includes('lab.properties') ? 'lab.properties' : profiles[0] ?? '');
+  // Until the user picks a count, use all available load generators.
   const gens = generatorCount ?? generators.length;
 
+  // A cleared number input is stored as 0 (no limit, or disabled for threads) rather than NaN.
   const setProtocol = (key: Protocol, field: 'threads' | 'rate' | 'attempts', value: string) =>
     setLoad((l) => ({ ...l, [key]: { ...l[key], [field]: value === '' ? 0 : Number(value) } }));
 
@@ -64,6 +94,7 @@ export default function RunForm({ profiles, generators, state, onStarted }: Prop
     event.preventDefault();
     setError(null);
     setSubmitting(true);
+    // Field names match RunRequest.fromForm: per protocol <key>Threads, <key>Rate and <key>Attempts.
     const body: Record<string, unknown> = {
       profile: selectedProfile, label, duration, rampup, thinkMs, authzBindAs,
       badPasswordPct, badPasswordMaxPerUser, targetHosts,
@@ -73,6 +104,8 @@ export default function RunForm({ profiles, generators, state, onStarted }: Prop
       body[`${key}Rate`] = load[key].rate;
       body[`${key}Attempts`] = load[key].attempts;
     }
+    // Only send a generator count when remote generators exist; without them the backend ignores it anyway.
+    // The backend also rejects thread counts that are not a multiple of this count.
     if (generators.length) body.generators = gens;
     try {
       await postJson('/api/runs', body);
@@ -95,6 +128,7 @@ export default function RunForm({ profiles, generators, state, onStarted }: Prop
   return (
     <form className="card" autoComplete="off" onSubmit={submit}>
       <h2>New run</h2>
+      {/* Disabling the fieldset locks every input while a run is active. */}
       <fieldset disabled={busy} className="plain">
         <label className="field">
           <span>Target profile</span>
@@ -194,6 +228,7 @@ export default function RunForm({ profiles, generators, state, onStarted }: Prop
 
       <div className="actions">
         <button type="submit" className="btn btn-primary" disabled={busy || submitting}>Start run</button>
+        {/* Stop is only enabled while running; once stopping, a second request would be pointless. */}
         <button type="button" className="btn btn-danger" disabled={state !== 'running'} onClick={stop}>Stop</button>
       </div>
     </form>

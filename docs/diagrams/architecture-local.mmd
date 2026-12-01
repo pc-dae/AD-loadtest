@@ -1,0 +1,30 @@
+%% Docker Compose lab: make up (and make up-distributed for gen1/gen2)
+flowchart LR
+  user([Browser])
+  subgraph compose["Docker Compose network &quot;lab&quot;"]
+    direction LR
+    subgraph ctl["controller container :8080"]
+      ui["React UI"]
+      api["Micronaut API<br/>RunManager"]
+      jm["JMeter 5.6.3<br/>ad-auth.jmx + samplers"]
+      ui --> api -->|starts process| jm
+    end
+    gens["gen1 / gen2<br/>JMeter servers<br/>(profile: distributed)"]
+    pg[("PostgreSQL<br/>runs, results,<br/>resource use")]
+    dc["dc1.lab.local<br/>Samba 4 AD DC"]
+    prom["Prometheus"]
+    graf["Grafana<br/>:3000"]
+    tel["Telegraf<br/>Docker stats :9273"]
+  end
+  user --> ui
+  user -.embedded dashboard.-> graf
+  api <--> pg
+  jm -->|"-R / -G: plan + properties"| gens
+  jm -->|"LDAP(S), Kerberos, SMB/NTLM"| dc
+  gens -->|"LDAP(S), Kerberos, SMB/NTLM"| dc
+  prom -->|"scrape :9270 results<br/>:9271 worker JVM"| jm
+  prom -->|scrape :9271| gens
+  prom -->|scrape| tel
+  tel -.reads container CPU/mem.-> dc
+  graf -->|queries| prom
+  api -->|"end of run: resource use<br/>over steady state"| prom

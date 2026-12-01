@@ -31,11 +31,19 @@ import jakarta.inject.Singleton;
  * Keeps the PostgreSQL record of runs: configuration when a run starts, then its outcome, per-transaction
  * results and DC/worker resource use when it ends. Result folders created outside the controller (the
  * command line, or before this database existed) are imported at start-up and when the history is read.
+ *
+ * <p>Writes go through the Micronaut Data repositories in the {@code store} package. A run's rows are
+ * written in three steps: {@code started} inserts the {@code test_run} row with the request as its
+ * settings; {@code stopping} flags a stop request; {@code finished} replaces its {@code run_transaction}
+ * rows, updates the outcome and the sample window on {@code test_run}, then replaces its
+ * {@code run_resource_metric} rows with figures from Prometheus. Replacing rather than appending makes
+ * recording a run again harmless.
  */
 @Singleton
 public class RunStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(RunStore.class);
+    /** Folder names accepted as run ids when importing; anything else in the results folder is ignored. */
     private static final Pattern RUN_ID = Pattern.compile("[A-Za-z0-9._-]+");
 
     private final ControllerConfig config;
@@ -55,16 +63,24 @@ public class RunStore {
         this.metrics = metrics;
     }
 
+    /** Inserts the run as {@code running}, with the validated request as its settings. */
     void started(String id, RunRequest request, Instant startedAt) {
         runs.save(new TestRun(id, request.label(), request.profile(), "web", request.toMap(), TestRun.RUNNING,
                 startedAt, null, null, false, null, null, null, null, null, null, null, null, false));
     }
 
+    /** Records that a stop was requested; the status stays {@code running} until JMeter exits. */
     void stopping(String id) {
         runs.updateStatus(id, TestRun.RUNNING, true);
     }
 
-    /** Records the outcome from the run's results folder. Never throws: the run has ended either way. */
+    /**
+     * Records the outcome from the run's results folder. Never throws: the run has ended either way.
+     *
+     * <p>Status: {@code stopped} if a stop was requested, otherwise {@code completed} for exit code 0 and
+     * {@code failed} for anything else. If the results can't be read, the status is still recorded, without
+     * the totals.
+     */
     void finished(String id, int rampupSeconds, Instant endedAt, Integer exitCode, boolean stopRequested) {
         String status = stopRequested ? TestRun.STOPPED : exitCode != null && exitCode == 0 ? TestRun.COMPLETED : TestRun.FAILED;
         try {
@@ -76,6 +92,11 @@ public class RunStore {
         }
     }
 
+    /**
+     * Reads the results folder and writes the outcome: per-transaction rows from statistics.json, totals
+     * from its "Total" row, the sample window and steady-state start from results.jtl, and, when Prometheus
+     * is configured, DC and worker resource use over the steady state.
+     */
     private void record(String id, int rampupSeconds, String status, Instant endedAt, Integer exitCode,
                         boolean stopRequested) throws IOException {
         Path dir = runDir(id);
@@ -91,6 +112,7 @@ public class RunStore {
                 total == null ? null : total.meanMs(),
                 window == null ? null : window.firstMs(), window == null ? null : window.lastMs(), steadyStart,
                 RunResults.hasReport(dir));
+        // Without samples there is no window to query. A Prometheus failure only loses the resource figures.
         if (window != null && metrics.enabled()) {
             try {
                 resources.deleteByRunId(id);
@@ -107,12 +129,20 @@ public class RunStore {
         return config.resultsPath().resolve(id);
     }
 
+    /** Picks up command-line runs made while the controller was down. */
     @EventListener
     void onStartup(StartupEvent event) {
         importResultFolders();
     }
 
-    /** Adds result folders the database doesn't know about yet. */
+    /**
+     * Adds result folders the database doesn't know about yet: any sub-folder with a valid id and a
+     * results.jtl. Called at start-up and by {@code GET /api/runs}, so {@code make test} runs appear in
+     * the history without a restart. Synchronised so concurrent history requests don't import twice.
+     *
+     * <p>A web run's folder is already in the database before JMeter creates results.jtl, so it is
+     * never imported.
+     */
     public synchronized void importResultFolders() {
         Path root = config.resultsPath();
         if (!Files.isDirectory(root)) {
@@ -142,6 +172,12 @@ public class RunStore {
         }
     }
 
+    /**
+     * Imports one folder as a {@code completed} run. Its start and end come from the sample window (or the
+     * folder's creation time when there are no samples); a folder with run.properties came from an earlier
+     * controller version and is marked {@code web}, otherwise {@code cli}. The row is inserted as
+     * {@code running} and then completed by {@code record}, exactly like a web run.
+     */
     private void importFolder(String id, Path dir) throws IOException {
         // Runs from earlier controller versions left their settings in run.properties.
         Map<String, Object> settings = new LinkedHashMap<>();
@@ -151,6 +187,7 @@ public class RunStore {
             try (Reader r = Files.newBufferedReader(meta)) {
                 p.load(r);
             }
+            // Keep only the settings: totals, timestamps and the outcome are recomputed from the results.
             p.stringPropertyNames().stream().filter(k -> !k.startsWith("total.") && !k.endsWith("At")
                             && !k.equals("exitCode") && !k.equals("stopRequested"))
                     .sorted().forEach(k -> settings.put(k, typed(p.getProperty(k))));

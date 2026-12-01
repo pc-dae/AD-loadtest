@@ -1,3 +1,9 @@
+{{- /*
+Prometheus for live results, load-generator JVM metrics and DC metrics, with its own PVC
+(prometheus.retention). Recreate strategy because the data volume is ReadWriteOnce. The
+dc-targets init container turns DC_HOSTS into a file_sd target file (/etc/prometheus/targets/
+dc.json) for the "dc" job; it always runs, but the file is only read with dcMetrics.enabled.
+*/ -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -36,6 +42,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/prometheus-config.yaml") . | sha256sum }}
     spec:
+      {{- /* The cadvisor job needs the API token of a service account with nodes/proxy access. */}}
       {{- if .Values.samba.enabled }}
       serviceAccountName: {{ .Release.Name }}-prometheus
       {{- end }}

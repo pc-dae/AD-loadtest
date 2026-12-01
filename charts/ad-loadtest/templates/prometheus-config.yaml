@@ -1,3 +1,8 @@
+{{- /*
+Prometheus scrape configuration; the Compose equivalent is docker/prometheus/prometheus.yml.
+Only the controller is scraped for results: in distributed runs the JMeter client in the
+controller receives every generator's samples, so one endpoint covers the whole run.
+*/ -}}
 # Live results (JMeter on the controller, :9270), load-generator JVM CPU and memory (:9271), the in-cluster
 # Samba DC's CPU and memory from cAdvisor and, with dcMetrics.enabled, the Windows DCs' performance counters
 # served by Telegraf on each DC.
@@ -15,6 +20,7 @@ data:
       - job_name: jmeter
         static_configs:
           - targets: ["{{ .Release.Name }}-controller:9270"]
+      {{- /* One target per generator pod, by the same stable DNS names the controller uses. */}}
       - job_name: workers
         static_configs:
           - targets:

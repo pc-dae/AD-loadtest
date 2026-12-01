@@ -1,6 +1,16 @@
+// Run history table: every run in the database, web and command line, newest
+// first, with a link to each JMeter HTML report. The rows come from
+// GET /api/runs, which App fetches; the Refresh button asks App to fetch again.
+// Report links point at /results/{id}/report/index.html, which the controller
+// serves as static files from its results directory.
 import { fmt, fmtDuration, profileName } from '../format';
 import type { Run } from '../types';
 
+/**
+ * Outcome cell. Checked in order: still running (a web run without an end time),
+ * a CLI run with no recorded exit code (the controller only imported its result
+ * folder, so the outcome is unknown), stopped by request, completed, failed.
+ */
 function Outcome({ run }: { run: Run }) {
   if (run.status === 'running' || (run.source === 'web' && !run.endedAt)) return <span className="status status-ok">● running</span>;
   if (run.source === 'cli' && run.exitCode == null) return <span className="status muted">command line</span>;
@@ -9,6 +19,7 @@ function Outcome({ run }: { run: Run }) {
   return <span className="status status-bad">✕ exit {run.exitCode}</span>;
 }
 
+/** The run history card. */
 export default function RunHistory({ runs, onRefresh }: { runs: Run[]; onRefresh: () => void }) {
   return (
     <section className="card">
@@ -41,6 +52,7 @@ export default function RunHistory({ runs, onRefresh }: { runs: Run[]; onRefresh
                 <td>{r.label}</td>
                 <td>{r.source === 'cli' ? 'CLI' : 'Web'}</td>
                 <td>{profileName(r.profile)}</td>
+                {/* Runs recorded before the computer protocol existed have no computerThreads; show 0. */}
                 <td className="num">{r.ldapThreads !== undefined ? `${r.ldapThreads} / ${r.kerberosThreads} / ${r.ntlmThreads} / ${r.computerThreads ?? 0}` : '–'}</td>
                 <td className="num">{r.duration ? fmtDuration(Number(r.duration)) : '–'}</td>
                 <td className="num">{fmt(r.total?.samples)}</td>

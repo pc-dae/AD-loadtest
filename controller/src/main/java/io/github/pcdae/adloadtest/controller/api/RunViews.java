@@ -21,7 +21,13 @@ import io.github.pcdae.adloadtest.controller.store.TestRun;
 import io.github.pcdae.adloadtest.controller.store.TestRunRepository;
 import jakarta.inject.Singleton;
 
-/** JSON shapes for runs, their results and comparisons, built from the database. */
+/**
+ * JSON shapes for runs, their results and comparisons, built from the database.
+ *
+ * <p>Everything here reads stored rows, so history, detail and comparisons work for any run the
+ * database holds, long after Prometheus has dropped its data. The maps keep insertion order, which is
+ * the order of the fields in the JSON.
+ */
 @Singleton
 public class RunViews {
 
@@ -35,10 +41,17 @@ public class RunViews {
         this.resources = resources;
     }
 
+    /** Every run, newest first, as summaries without per-transaction rows. */
     public List<Map<String, Object>> history() {
         return runs.findAllOrderByStartedAtDesc().stream().map(RunViews::summary).toList();
     }
 
+    /**
+     * A run's summary plus {@code transactions} (one row per transaction, ordered by name) and
+     * {@code resources} (scope, host, metric, unit and value per row).
+     *
+     * @throws IllegalArgumentException for an unknown run id
+     */
     public Map<String, Object> detail(String id) {
         TestRun run = find(id);
         Map<String, Object> m = summary(run);
@@ -59,7 +72,10 @@ public class RunViews {
         return runs.findById(id).orElseThrow(() -> new IllegalArgumentException("Unknown run " + id));
     }
 
-    /** Settings are flattened into the top level, next to the outcome. */
+    /**
+     * Settings are flattened into the top level, next to the outcome. Outcome fields are put after the
+     * settings, so they win over a setting of the same name. {@code total} is null until results exist.
+     */
     static Map<String, Object> summary(TestRun r) {
         Map<String, Object> m = new LinkedHashMap<>(r.settings());
         m.put("id", r.id());
@@ -85,6 +101,7 @@ public class RunViews {
         return m;
     }
 
+    /** One transaction's figures; response times in ms. */
     private static Map<String, Object> stats(RunTransaction t) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("transaction", t.name());
@@ -104,6 +121,12 @@ public class RunViews {
     /**
      * Two finished runs side by side, e.g. a baseline and the same load with a security agent on the DCs:
      * per-transaction results, and DC and load-generator resource use over each run's steady state.
+     *
+     * <p>Transactions are matched by name: "Total" first, then run A's transactions alphabetically, then
+     * any that only run B has. A transaction that only one run has gets null on the other side. Resource rows are matched on scope, host and metric and
+     * sorted by them. The response carries the raw figures for both sides; the UI works out the change.
+     *
+     * @throws IllegalArgumentException if either run is unknown
      */
     public Map<String, Object> compare(String a, String b) {
         TestRun runA = find(a);
@@ -126,6 +149,7 @@ public class RunViews {
             rows.add(row);
         }
 
+        // Keyed by (scope, host, metric) so each row holds both runs' values for the same measurement.
         Map<List<String>, Map<String, Object>> res = new TreeMap<>(Comparator
                 .<List<String>, String>comparing(k -> k.get(0)).thenComparing(k -> k.get(1)).thenComparing(k -> k.get(2)));
         for (String side : List.of("a", "b")) {
@@ -152,6 +176,7 @@ public class RunViews {
         return out;
     }
 
+    /** Rows by transaction name; names are unique per run (database constraint), the merge is just a safeguard. */
     private static Map<String, RunTransaction> byName(List<RunTransaction> rows) {
         return rows.stream().filter(Objects::nonNull)
                 .collect(Collectors.toMap(RunTransaction::name, Function.identity(), (x, y) -> x, LinkedHashMap::new));

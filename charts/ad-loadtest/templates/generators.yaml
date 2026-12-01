@@ -1,3 +1,8 @@
+{{- /*
+Extra load generators (generators.replicas > 0): JMeter servers that each run the whole plan
+for the share of a run the controller gives them. Each pod runs the same prepare init container
+as the controller, so it has its own copy of the profile, krb5.conf and users CSVs.
+*/ -}}
 {{- if gt (int .Values.generators.replicas) 0 }}
 # Headless: the controller addresses each JMeter server by its pod DNS name.
 apiVersion: v1
@@ -13,6 +18,11 @@ spec:
     - { name: rmi, port: 50000 }
     - { name: worker-metrics, port: 9271 }
 ---
+{{- /*
+A StatefulSet rather than a Deployment for its stable, ordinal pod names: the controller lists
+them in REMOTE_HOSTS (adlt.remoteHosts), and the ordinal is the generator index. Parallel pod
+management starts all generators at once; they have no storage, so ordering does not matter.
+*/}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -46,6 +56,11 @@ spec:
               export JVM_ARGS="-Djava.security.krb5.conf=/config/krb5.conf -Djavax.security.auth.useSubjectCredsOnly=true"
               exec jmeter -s -j /tmp/jmeter-server.log -Dserver_port=1099 -Djava.rmi.server.hostname="$POD_IP" \
                 -Jserver.rmi.localport=50000 -Jserver.rmi.ssl.disable=true -Jgenerator.index="${HOSTNAME##*-}"
+          {{- /*
+          RMI: the registry listens on 1099 and the server object on the fixed port 50000, both in
+          the headless Service. java.rmi.server.hostname is the pod IP, which the controller can
+          reach directly. RMI over SSL is off: the traffic stays inside the cluster.
+          */}}
           env:
             - { name: HEAP, value: {{ .Values.generators.heap | quote }} }
             - name: POD_IP

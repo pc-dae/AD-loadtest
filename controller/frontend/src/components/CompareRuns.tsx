@@ -1,8 +1,20 @@
+// Compare runs: pick a baseline (A) and a comparison (B) from the finished runs
+// and show them side by side: per-transaction response times and errors, then
+// DC and load-generator resource use over each run's steady state. The typical
+// use is the same load without and with a security agent on the DCs.
+//
+// API call: GET /api/compare?a={runId}&b={runId}, on submit only. The run list
+// comes from App (GET /api/runs).
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { fmt, fmtMetric, pctChange } from '../format';
 import { PROTOCOLS, type Comparison, type Run } from '../types';
 
+/**
+ * Percentage-change cell for B against A. With `colour`, changes of 5% or more
+ * are highlighted; it is only used for response times, where an increase is
+ * worse. Resource deltas are shown uncoloured because a rise is not necessarily bad.
+ */
 function Delta({ value, colour }: { value: number | null; colour: boolean }) {
   if (value === null) return <td className="num">–</td>;
   // Response times: slower by 5% or more is worse, faster by 5% or more is better.
@@ -10,14 +22,18 @@ function Delta({ value, colour }: { value: number | null; colour: boolean }) {
   return <td className={`num${cls}`}>{`${value > 0 ? '+' : ''}${fmt(value, 1)}%`}</td>;
 }
 
+/** `A / B` text for a table cell. */
 const pair = (a: unknown, b: unknown, digits = 0) => `${fmt(a, digits)} / ${fmt(b, digits)}`;
 
+/** One-line summary of a run for the caption: id, label and threads per enabled protocol. */
 function describe(r: Run): string {
   const threads = PROTOCOLS.filter(([k]) => Number(r[`${k}Threads`]) > 0).map(([k, n]) => `${n} ${r[`${k}Threads`]}`).join(', ');
   return `${r.id}${r.label ? ` (${r.label})` : ''}${threads ? `: ${threads} threads` : ''}`;
 }
 
+/** The comparison card. `dashboardBase` is the Grafana dashboard URL, or null before /api/config loads. */
 export default function CompareRuns({ runs, dashboardBase }: { runs: Run[]; dashboardBase: string | null }) {
+  // Only runs with a JMeter report have per-transaction results to compare.
   const finished = runs.filter((r) => r.hasReport && r.status !== 'running');
   const [a, setA] = useState('');
   const [b, setB] = useState('');
@@ -25,6 +41,8 @@ export default function CompareRuns({ runs, dashboardBase }: { runs: Run[]; dash
   const [error, setError] = useState<string | null>(null);
 
   // Default to the two most recent finished runs: the older as baseline.
+  // GET /api/runs is newest first, so finished[0] is the latest. A choice the user
+  // has made is never overwritten, because only empty selections are filled.
   useEffect(() => {
     if (!a && finished[1]) setA(finished[1].id);
     if (!b && finished[0]) setB(finished[0].id);
@@ -42,6 +60,8 @@ export default function CompareRuns({ runs, dashboardBase }: { runs: Run[]; dash
   }
 
   const option = (r: Run) => <option key={r.id} value={r.id}>{r.label ? `${r.id} · ${r.label}` : r.id}</option>;
+  // Grafana link for one run, limited to its first and last sample times; falls
+  // back to the dashboard's default range when the run has no sample times.
   const grafana = (r: Run) => (dashboardBase && r.firstSampleMs ? `${dashboardBase}?from=${r.firstSampleMs}&to=${r.lastSampleMs}` : dashboardBase ?? '#');
 
   return (

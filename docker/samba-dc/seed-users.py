@@ -13,6 +13,12 @@ users CSV generator, so expectations always match the directory. For user i (1-b
 
 It also creates COMPUTER_COUNT computer accounts LTPC00001$..., with the test user password so the
 load generators can log on as them, and writes computers.csv next to users.csv.
+
+It writes to sam.ldb directly with Samba's Python bindings: entrypoint.sh runs it before samba
+starts, so no network service or credentials are needed. The CSV columns are
+username,password,authorised,profile,expect: "authorised" is the expected result of the LDAP
+group check, "expect" is "fail" for accounts whose logins must be rejected. A user's profile
+names the most interesting thing about it, in the order disabled, expired, heavy, deep, nested.
 """
 import csv
 import os
@@ -30,6 +36,7 @@ service_password = os.environ.get("SERVICE_PASSWORD", password)
 out = os.environ.get("USERS_CSV", "/export/users.csv")
 computers_out = os.path.join(os.path.dirname(out), "computers.csv")
 
+# Expiry set in the past, so the account exists but every logon is rejected as expired.
 EXPIRED_SECONDS_AGO = 365 * 24 * 3600
 
 
@@ -73,6 +80,7 @@ samdb.add_remove_group_members("LT-Authorised", ["LT-Authorised-Nested"], add_me
 for inner, outer in zip(nest_groups, nest_groups[1:] + ["LT-Authorised"]):
     samdb.add_remove_group_members(outer, [inner], add_members_operation=True)
 
+# Service account for authz.bindAs=service (a long-lived connection doing the group lookups).
 samdb.newuser("svc-ltapp", service_password)
 
 members = {}
@@ -93,6 +101,7 @@ for i in range(1, count + 1):
     if i % 100 == 0:
         print(f"  created {i}/{count} users", flush=True)
 
+# Group memberships in bulk, one modify per group, rather than one per user.
 for group, names in members.items():
     samdb.add_remove_group_members(group, names, add_members_operation=True)
 if heavy:

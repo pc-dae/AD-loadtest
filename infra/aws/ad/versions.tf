@@ -1,4 +1,5 @@
-# The backend is configured by the Terraform object's backendConfig, see ../flux/ad.yaml
+# The backend is configured by the Terraform object's backendConfig, see ../flux/ad.yaml: S3 state in the
+# EKS cluster's state bucket with DynamoDB locking.
 terraform {
   required_version = ">= 1.10"
   required_providers {
@@ -13,6 +14,8 @@ terraform {
   }
 }
 
+# Every resource is tagged with the application, cluster and owner, so it can be identified in the
+# console and in cost reports.
 provider "aws" {
   region = var.region
   default_tags {

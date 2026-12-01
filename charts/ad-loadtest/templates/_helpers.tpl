@@ -1,5 +1,11 @@
+{{- /*
+Shared helpers. Every resource is named "<release>-<component>" and labelled with
+app.kubernetes.io/component, which is what the Services and the generator DNS names rely on.
+adlt.name is kept for compatibility; the templates use .Release.Name directly.
+*/ -}}
 {{- define "adlt.name" -}}{{ .Release.Name }}{{- end }}
 
+{{- /* Common labels for every object (not used in selectors, as helm.sh/chart changes on upgrade). */}}
 {{- define "adlt.labels" -}}
 app.kubernetes.io/part-of: ad-loadtest
 app.kubernetes.io/instance: {{ .Release.Name }}
@@ -7,11 +13,18 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{- /*
+Stable selector labels. Called with a dict: (dict "root" . "component" "controller").
+*/}}
 {{- define "adlt.selector" -}}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
+{{- /*
+Secret holding adminPassword and testUserPassword (and, on AWS, the DC list under dc.hostsSecretKey):
+secrets.existingSecret, else the chart's own lab secret (secret.yaml).
+*/}}
 {{- define "adlt.secretName" -}}
 {{- .Values.secrets.existingSecret | default (printf "%s-secrets" .Release.Name) -}}
 {{- end }}
@@ -27,6 +40,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end }}
 
+{{- /* Secret with the database password (key "password"): postgres.existingSecret, else the in-chart one. */}}
 {{- define "adlt.postgresSecret" -}}
 {{- .Values.postgres.existingSecret | default (printf "%s-postgres" .Release.Name) -}}
 {{- end }}
@@ -40,6 +54,7 @@ jdbc:postgresql://{{ .Release.Name }}-postgres:5432/{{ .Values.postgres.database
 {{- end -}}
 {{- end }}
 
+{{- /* storageClassName line for a PVC spec, only when a class is set (empty = cluster default). */}}
 {{- define "adlt.storageClass" -}}
 {{- if . }}
 storageClassName: {{ . }}
@@ -56,6 +71,11 @@ storageClassName: {{ . }}
 {{- end }}
 
 {{/* DC list for the pods: from the secret (e.g. Terraform's dc_ips) when dc.hostsSecretKey is set. */}}
+{{- /*
+The list is passed as the DC_HOSTS environment variable rather than rendered into the ConfigMap
+because, on AWS, the DC IPs only exist in a Secret written by Terraform and are not known when
+Flux renders the chart. The prepare and dc-targets init containers expand it at pod start.
+*/}}
 {{- define "adlt.dcHostsEnv" -}}
 - name: DC_HOSTS
 {{- if .Values.dc.hostsSecretKey }}
@@ -69,6 +89,20 @@ storageClassName: {{ . }}
 Init container shared by the controller and the load generators: renders the target profile and
 krb5.conf (password and DC list), and writes users.csv and computers.csv with the same scheme the
 domain was seeded with (docker/samba-dc/seed-users.py, infra/aws/ad/dc1.ps1.tftpl).
+*/}}
+{{- /*
+How the script works:
+  - Every file in the <release>-target ConfigMap (the profile and krb5.conf) is copied from
+    /config-src to the writable /config, replacing the placeholders:
+      @TEST_USER_PASSWORD@  the test user password from the secret, so it never sits in a ConfigMap
+      @DC_HOSTS@            the comma-separated DC list (ad.host)
+      @KDCS@                a whole line, replaced by one "kdc = <dc>:88" line per DC
+    sub_all uses index/substr rather than gsub so characters such as & and \ in a password are
+    copied literally instead of being treated as regex replacement syntax.
+  - users.csv and computers.csv come from users.existingConfigMap when it has them; otherwise they
+    are generated here from users.count and users.computerCount, with the same profile rules as
+    the directory seeding. Generators each run this themselves, so every pod has identical files.
+The outputs live in emptyDir volumes (config, data) mounted by the main container.
 */}}
 {{- define "adlt.prepare" -}}
 - name: prepare
@@ -126,6 +160,7 @@ domain was seeded with (docker/samba-dc/seed-users.py, infra/aws/ad/dc1.ps1.tftp
     {{- end }}
 {{- end }}
 
+{{- /* Volumes the prepare init container reads (config-src, users-src) and writes (config, data). */}}
 {{- define "adlt.prepareVolumes" -}}
 - name: config-src
   configMap: { name: {{ .Release.Name }}-target }
@@ -138,6 +173,11 @@ domain was seeded with (docker/samba-dc/seed-users.py, infra/aws/ad/dc1.ps1.tftp
 {{- end }}
 
 {{/* JMeter servers used as load generators, by stable pod DNS name. */}}
+{{- /*
+The generator StatefulSet's pods are <release>-generator-0..N-1 behind the headless Service
+<release>-generator, so each has the DNS name <pod>.<release>-generator. The controller receives
+this list as REMOTE_HOSTS and passes the first "generators" entries of a run to JMeter (-R).
+*/}}
 {{- define "adlt.remoteHosts" -}}
 {{- $hosts := list -}}
 {{- range $i := until (int .Values.generators.replicas) -}}

@@ -10,11 +10,16 @@
 # EKS_CLUSTER_NAME (default ad-loadtest) and AWS_REGION select the DCs.
 set -euo pipefail
 
+# Lines 2-10 above are printed as the usage message, keep them together. Prerequisites: the AWS CLI with
+# credentials for the sandbox account, the DCs created by infra/aws/ad with their Systems Manager instance
+# profile, and the Session Manager plugin for shell and rdp (log uses Run Command and doesn't need it).
+
 action="${1:-}"
 dc="${2:-1}"
 region="${AWS_REGION:-$(aws configure get region)}"
 cluster="${EKS_CLUSTER_NAME:-ad-loadtest}"
 
+# Terraform tags the DCs <cluster>-ad-dc1, <cluster>-ad-dc2.
 instance="$(aws ec2 describe-instances --region "${region}" \
     --filters "Name=tag:Name,Values=${cluster}-ad-dc${dc}" Name=instance-state-name,Values=running \
     --query 'Reservations[0].Instances[0].InstanceId' --output text)"
@@ -22,6 +27,7 @@ if [ -z "${instance}" ] || [ "${instance}" == "None" ]; then
     echo "No running instance named ${cluster}-ad-dc${dc} in ${region}" >&2
     exit 1
 fi
+# SSM only reaches instances whose agent has registered and is pinging, check that first for a clear error.
 if [ "$(aws ssm describe-instance-information --region "${region}" --filters "Key=InstanceIds,Values=${instance}" \
         --query 'InstanceInformationList[0].PingStatus' --output text)" != "Online" ]; then
     echo "${cluster}-ad-dc${dc}, ${instance}, isn't registered with Systems Manager yet, its SSM agent registers" >&2
@@ -31,11 +37,14 @@ fi
 
 case "${action}" in
     log)
+        # Runs Get-Content on the DC with Run Command and prints its output. The backslashes are escaped
+        # for bash and then for the JSON-like parameters syntax, leaving a single one on the DC.
         lines="${3:-50}"
         command_id="$(aws ssm send-command --region "${region}" --instance-ids "${instance}" \
             --document-name AWS-RunPowerShellScript \
             --parameters "commands=[\"Get-Content C:\\\\ad-loadtest-setup.log -Tail ${lines}\"]" \
             --query Command.CommandId --output text)"
+        # The waiter fails if the command fails, e.g. the log doesn't exist yet; print the output anyway.
         aws ssm wait command-executed --region "${region}" --command-id "${command_id}" --instance-id "${instance}" || true
         aws ssm get-command-invocation --region "${region}" --command-id "${command_id}" --instance-id "${instance}" \
             --query '[StandardOutputContent, StandardErrorContent]' --output text
@@ -44,6 +53,7 @@ case "${action}" in
         aws ssm start-session --region "${region}" --target "${instance}"
         ;;
     rdp)
+        # A local port per DC, away from 3389, so both DCs can be forwarded at once alongside a local RDP server.
         port=$((13388 + dc))
         echo "Connect your RDP client to localhost:${port}, user <NetBIOS name>\\Administrator, e.g. LAB\\Administrator"
         echo "Password: kubectl --kubeconfig ~/.kube/eks-${cluster}.yaml get secret ad-loadtest-ad-outputs -n flux-system \\"

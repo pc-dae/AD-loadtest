@@ -11,24 +11,43 @@ import java.util.regex.Pattern;
  *
  * <p>Rates (attempts per second) and attempt totals are for the whole run; the load generators
  * divide them between themselves. {@code targetHosts}, when set, replaces the profile's DCs.
+ *
+ * <p>{@link #fromForm} is the only way in from the API: it applies defaults, checks every field against a
+ * range or pattern, and throws {@link IllegalArgumentException} (HTTP 400) with a message for the form.
+ * The patterns matter beyond tidiness, because the profile name becomes a file path and every value
+ * becomes a JMeter command-line argument. {@link RunManager} turns the request into JMeter properties
+ * with {@code jmeterProperties()}, and {@link #toMap()} is what is stored as the run's settings.
  */
 public record RunRequest(String profile, String label, int duration, int rampup, int thinkMs, String authzBindAs,
                   List<Protocol> protocols, double badPasswordPct, int badPasswordMaxPerUser,
                   String targetHosts, int generators) {
 
+    // A file name in the config folder: no path separators, so no "../" escapes.
     static final Pattern PROFILE_NAME = Pattern.compile("[A-Za-z0-9._-]+\\.properties");
     private static final Pattern LABEL = Pattern.compile("[\\p{L}\\p{N} ._:+()/-]{0,60}");
+    // Host names or IP addresses, comma separated, nothing that could break out of a property value.
     private static final Pattern HOSTS = Pattern.compile("[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+)*");
 
     /** Load for one protocol thread group; {@code key} is its JMeter property prefix. */
     public record Protocol(String key, String name, int threads, double rate, long attempts) {
     }
 
+    /** Each protocol's property prefix, display name and default threads, in form order. */
     private static final String[][] PROTOCOLS = {
         {"ldap", "LDAP", "5"}, {"kerberos", "Kerberos", "5"}, {"ntlm", "NTLM", "5"}, {"computer", "Computers", "5"},
     };
 
-    /** @param maxGenerators remote load generators available; 0 = JMeter runs in the controller */
+    /**
+     * Validates the form (or JSON body, flattened to strings) and applies the defaults.
+     *
+     * <p>Fields: {@code profile, label, duration, rampup, thinkMs, authzBindAs}, per protocol
+     * ({@code ldap, kerberos, ntlm, computer}) {@code <p>Threads, <p>Rate, <p>Attempts}, and
+     * {@code badPasswordPct, badPasswordMaxPerUser, targetHosts, generators}. Missing or blank fields take
+     * their default.
+     *
+     * @param maxGenerators remote load generators available; 0 = JMeter runs in the controller
+     * @throws IllegalArgumentException with a message for the user when a field is invalid
+     */
     public static RunRequest fromForm(Map<String, String> form, int maxGenerators) {
         String profile = form.getOrDefault("profile", "lab.properties");
         if (!PROFILE_NAME.matcher(profile).matches()) {
@@ -63,6 +82,7 @@ public record RunRequest(String profile, String label, int duration, int rampup,
                 hosts,
                 // Without remote load generators JMeter runs the load itself; ignore any generators field.
                 maxGenerators == 0 ? 0 : (int) number(form, "generators", maxGenerators, 1, maxGenerators, true));
+        // Each generator runs the plan with threads / generators threads, so the division must be exact.
         for (Protocol p : protocols) {
             if (p.threads % r.generatorCount() != 0) {
                 throw new IllegalArgumentException(p.name + " threads must be a multiple of the number of load generators ("
@@ -72,6 +92,7 @@ public record RunRequest(String profile, String label, int duration, int rampup,
         return r;
     }
 
+    /** Parses a numeric field, or returns {@code def} when it is absent or blank; {@code whole} rejects decimals. */
     private static double number(Map<String, String> form, String name, double def, double min, double max, boolean whole) {
         String raw = form.get(name);
         if (raw == null || raw.isBlank()) {
@@ -83,12 +104,14 @@ public record RunRequest(String profile, String label, int duration, int rampup,
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(name + " must be a " + (whole ? "whole " : "") + "number");
         }
+        // Written this way round so NaN fails too.
         if (!(value >= min && value <= max)) {
             throw new IllegalArgumentException(name + " must be between " + fmt(min) + " and " + fmt(max));
         }
         return value;
     }
 
+    /** Whole numbers without a trailing ".0", for tidy JMeter properties and error messages. */
     private static String fmt(double d) {
         return d == Math.rint(d) ? Long.toString((long) d) : Double.toString(d);
     }
@@ -98,7 +121,11 @@ public record RunRequest(String profile, String label, int duration, int rampup,
         return Math.max(1, generators);
     }
 
-    /** JMeter properties for this run. Thread counts are per generator, so the run-wide count is split. */
+    /**
+     * JMeter properties for this run. Thread counts are per generator, so the run-wide count is split.
+     * Rates and attempts stay run-wide: each generator's samplers divide them by {@code generator.count}
+     * (and its own {@code generator.index}), so the shares add up exactly even when they don't divide evenly.
+     */
     Map<String, String> jmeterProperties() {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("duration", Integer.toString(duration));
@@ -119,6 +146,7 @@ public record RunRequest(String profile, String label, int duration, int rampup,
         return p;
     }
 
+    /** The run's settings as stored in {@code test_run.settings} and returned by the API, with run-wide thread counts. */
     public Map<String, Object> toMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("profile", profile);

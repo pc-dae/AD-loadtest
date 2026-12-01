@@ -1,0 +1,37 @@
+flowchart LR
+  subgraph git["Git"]
+    direction TB
+    cfg["pc-dae-gitops/aws-ad-loadtest<br/>apps.yaml: image tags, values"]
+    app["pc-dae/AD-loadtest (main)<br/>charts/ad-loadtest"]
+  end
+  flux["Flux apps ResourceSet<br/>HelmRelease"]
+  subgraph ns["namespace ad-loadtest (kind or EKS)"]
+    direction TB
+    ing["Ingress<br/>ad-loadtest.* and<br/>ad-loadtest-grafana.*"]
+    subgraph load["Load generation"]
+      ctl["controller Deployment<br/>UI + API + JMeter"]
+      gens["generators StatefulSet<br/>JMeter servers<br/>(generators.replicas)"]
+    end
+    subgraph cfgs["Configuration"]
+      cm["ConfigMaps: profile, krb5.conf,<br/>users and computers CSV"]
+      sec["Secret: passwords<br/>(ad-loadtest-ad on EKS)"]
+    end
+    subgraph obs["Storage and monitoring"]
+      pg[("PostgreSQL")]
+      prom["Prometheus"]
+      graf["Grafana"]
+    end
+    samba["samba-dc<br/>(samba.enabled, kind)"]
+  end
+  windc["Windows DCs on EC2<br/>(EKS: dc.hostsSecretKey=dc_ips,<br/>dcMetrics.enabled)"]
+  git --> flux --> ns
+  ing --> ctl
+  ing --> graf
+  cfgs --> load
+  ctl -->|"-R / -G"| gens
+  ctl --> pg
+  prom -->|scrape :9270 :9271| load
+  graf --> prom
+  load -->|"auth traffic"| samba
+  load -->|"auth traffic"| windc
+  prom -->|"scrape :9273"| windc

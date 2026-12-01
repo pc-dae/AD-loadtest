@@ -1,14 +1,22 @@
 # Generates charts/ad-loadtest/dashboards/ad-loadtest.json (also used by docker-compose Grafana):
 #   python3 scripts/gen_dashboard.py charts/ad-loadtest/dashboards/ad-loadtest.json
 # All panels query Prometheus (datasource uid "prometheus").
+# The JSON is generated, not edited by hand, so panel ids, layout and colours stay consistent. Re-run
+# this after changing it and commit both; the chart's Grafana pod restarts on a dashboard change
+# (checksum annotation) and Compose's Grafana reloads the mounted file.
+# Metrics: adlt_* from the PrometheusListener (job jmeter), JVM metrics from the load generators
+# (job workers), Docker or cAdvisor container metrics for the Samba DC, win_* from Telegraf on the
+# Windows DCs (job dc).
 import json
 import re
 import sys
 
 out = sys.argv[1]
 P = {"type": "prometheus", "uid": "prometheus"}
+# Every results query is filtered by the dashboard's "transaction" variable.
 TX = 'transaction=~"$transaction"'
 
+# Sample labels (JMeter sampler names in jmeter/ad-auth.jmx) -> fixed colours. A new sampler needs an entry.
 # Colour follows the transaction, never its rank (reference palette, dark steps, fixed order).
 SERIES = {
     "LDAP bind": "#3987e5",
@@ -25,6 +33,8 @@ PROFILE_DASH = {"heavy": [10, 6], "deep": [2, 4], "disabled": [1, 3], "expired":
 
 
 def overrides():
+    """Grafana field overrides: colour by transaction name (with or without a "[profile]" suffix),
+    then a dash pattern for each labelled profile."""
     def escape(name):
         return re.sub(r"([()\[\]])", r"\\\1", name)
     colours = [{"matcher": {"id": "byRegexp", "options": f"^{escape(name)}( \\[.*\\])?$"},
@@ -36,10 +46,14 @@ def overrides():
     return colours + dashes
 
 
+# Panel ids must be unique within the dashboard; panel() and row() number them in order.
 pid = 0
 
 
 def panel(title, kind, gridPos, targets, unit=None, desc="", extra=None, by_transaction=False):
+    """One panel. targets are dicts with "expr" and optionally "legend", "instant" and "format".
+    by_transaction labels series by transaction and applies the fixed colours; extra is merged into
+    the panel last (dicts one level deep) for anything panel-specific."""
     global pid
     pid += 1
     p = {"id": pid, "title": title, "type": kind, "gridPos": gridPos, "datasource": P, "description": desc,
@@ -86,6 +100,7 @@ def single(p):
     return p
 
 
+# Layout: gridPos is Grafana's 24-column grid; "y" values are set by hand so rows stack in order.
 RATE = "$__rate_interval"
 SAMPLES = f"adlt_samples_total{{{TX}}}"
 BUCKETS = f"adlt_response_time_seconds_bucket{{{TX}}}"
@@ -175,6 +190,8 @@ panels = [
 
 
 def dc_panel(title, series, unit, y, x, desc, agg="avg"):
+    """A Windows DC counter per DC (Telegraf's host label). The series are <measurement>_<counter>,
+    with the measurement names set in infra/aws/ad/telegraf.ps1.tftpl; keep the two in step."""
     return panel(title, "timeseries", {"h": 8, "w": 8, "x": x, "y": y},
                  [{"expr": f"{agg} by (host) ({series}{{job=\"dc\"}})", "legend": "{{host}}"}], unit=unit, desc=desc)
 
@@ -197,6 +214,7 @@ panels += [
              "NTLM pass-through requests waiting for a MaxConcurrentApi slot; above 0 means NTLM is queueing.", agg="max"),
 ]
 
+# The run annotation uses adlt_run_info, which is 1 only while a run is in progress.
 dashboard = {
     "uid": "ad-loadtest",
     "title": "AD authentication load test",

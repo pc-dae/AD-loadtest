@@ -4,6 +4,11 @@
 # auto-enrols for its own LDAPS certificate.
 # EC2Launch runs this at every boot (persist below); each run carries on after the last reboot.
 # Progress is logged to C:\ad-loadtest-setup.log.
+#
+# Stages, each detected from the machine's state:
+#   1. Not yet named DC2: set the Administrator password, rename, restart.
+#   2. A domain controller: install Telegraf if needed, ask for its certificate, stop.
+#   3. Otherwise: point DNS at DC1, wait for DC1's forest, promote this server as a replica, restart.
 $ErrorActionPreference = 'Stop'
 Start-Transcript -Path C:\ad-loadtest-setup.log -Append
 
@@ -16,12 +21,15 @@ $AdminPassword = ConvertTo-SecureString '${admin_password}' -AsPlainText -Force
 # Restart in 30 seconds rather than now, so EC2Launch records that the user data finished before Windows
 # restarts. Restarting immediately can stop it first, then it skips the user data at the next boot
 if ($env:COMPUTERNAME -ne $ComputerName) {
+    # Same password as the domain Administrator, so the server can be logged on to before it's promoted.
     Set-LocalUser -Name Administrator -Password $AdminPassword
     Rename-Computer -NewName $ComputerName -Force
     shutdown.exe /r /t 30 /c "ad-loadtest set-up"
     exit
 }
 
+# Already promoted (DomainRole 4 or 5). Runs on every later boot, so Telegraf is retried if it failed, and
+# certutil -pulse triggers autoenrolment for this DC's LDAPS certificate from DC1's CA.
 if ((Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4) {
     Write-Output 'Already a domain controller'
 ${telegraf_setup}
@@ -30,10 +38,12 @@ ${telegraf_setup}
     exit
 }
 
+# The domain is found through DNS, and only DC1 serves the new domain's zone at this point.
 $nic = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1
 Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $Dc1Ip
 
-# DC1 needs about 20-30 minutes to create the forest; wait up to an hour for its DNS and AD Web Services.
+# DC1 needs about 20-30 minutes to create the forest; wait up to an hour for its DNS and AD Web Services
+# (port 9389). If DC1 still isn't ready the promotion below fails and is retried at the next boot.
 for ($i = 0; $i -lt 180; $i++) {
     try {
         Resolve-DnsName -Name $DomainName -Server $Dc1Ip -DnsOnly | Out-Null
@@ -42,6 +52,8 @@ for ($i = 0; $i -lt 180; $i++) {
     Start-Sleep -Seconds 20
 }
 
+# Promote as an additional DC with DNS, using the domain Administrator. Users, groups and the CA's
+# configuration replicate from DC1.
 Install-WindowsFeature AD-Domain-Services -IncludeManagementTools | Out-Null
 $credential = New-Object System.Management.Automation.PSCredential("$Netbios\Administrator", $AdminPassword)
 Install-ADDSDomainController -DomainName $DomainName -Credential $credential -InstallDns `

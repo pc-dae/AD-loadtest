@@ -1,3 +1,10 @@
+{{- /*
+Target profile and krb5.conf, as templates. The prepare init container (_helpers.tpl) copies them
+into each pod's /config, filling in @DC_HOSTS@, @KDCS@ and @TEST_USER_PASSWORD@ from the
+environment, so the DC list may come from a Secret and the password never sits in a ConfigMap.
+The profile is named after the release and is the only one the web UI offers; the thread counts
+and durations here are only the form's starting values.
+*/ -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -32,9 +39,14 @@ data:
     think.ms=0
     prometheus.port=9270
     worker.metrics.port=9271
+    {{- /* controller.extraProperties: appended last, so they override the defaults above. */}}
     {{- range $k, $v := .Values.controller.extraProperties }}
     {{ $k }}={{ $v }}
     {{- end }}
+{{- /*
+krb5.conf for JMeter started outside the samplers' own configuration (kerberos.config=file, or a
+JVM started by hand). By default the Kerberos samplers generate their own krb5.conf from ad.host.
+*/}}
   krb5.conf: |
     [libdefaults]
       default_realm = {{ .Values.domain.realm }}
