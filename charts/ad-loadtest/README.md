@@ -167,7 +167,7 @@ controller:
 | `controller.grafanaUrl` | `http://localhost:3000` | Grafana URL as the browser sees it, for the embedded dashboard |
 | `controller.heap` | `-Xms512m -Xmx2g` | JVM heap for JMeter runs started by the controller |
 | `controller.service.type` | `ClusterIP` | Controller Service type |
-| `controller.service.nodePort` | `null` | Node port with `type: NodePort`. See [Known issues](#known-issues) |
+| `controller.service.nodePort` | `null` | Node port for the UI and API (port 8080) with `type: NodePort` |
 | `controller.persistence.size` / `.storageClass` | `2Gi` / `""` | Results PVC |
 | `controller.extraProperties` | `{}` | Extra JMeter properties appended to the profile, for example `{ "kerberos.config": "file" }` |
 | `controller.resources` | `{}` | Container resources |
@@ -240,7 +240,6 @@ helm template t charts/ad-loadtest --set samba.enabled=false --set dcMetrics.ena
 
 ## Known issues
 
-- Setting `controller.service.nodePort` with `controller.service.type: NodePort` currently fails to render. The `nodePort` line is attached to the `worker-metrics` port entry, which is written as a flow mapping. Use an Ingress or `kubectl port-forward` for the controller instead.
 - The Samba DC is not Windows. Its latency and throughput say nothing about Windows DC capacity.
 
 ---

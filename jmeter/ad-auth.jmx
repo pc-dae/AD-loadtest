@@ -51,7 +51,13 @@
           </elementProp>
           <stringProp name="classname">io.github.pcdae.adloadtest.common.PacingSampler</stringProp>
         </JavaSampler>
-        <hashTree/>
+        <hashTree>
+          <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+            <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). A child of the Pacing sampler, so it runs once per login attempt, before pacing; a timer at thread-group level would run before every sampler.</stringProp>
+            <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
+          </ConstantTimer>
+          <hashTree/>
+        </hashTree>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="LDAP bind" enabled="true">
           <stringProp name="TestPlan.comments">LdapBindSampler: new connection (TLS handshake included) and a simple bind as user@ad.upnSuffix on the thread's DC. Passes when the bind succeeds, or is rejected for a user expected to fail.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
@@ -115,11 +121,6 @@
           <stringProp name="classname">io.github.pcdae.adloadtest.ldap.LdapAuthzSampler</stringProp>
         </JavaSampler>
         <hashTree/>
-        <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
-          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
-          <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
-        </ConstantTimer>
-        <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Kerberos" enabled="true">
         <stringProp name="TestPlan.comments">Kerberos user logons: a TGT (AS exchange with pre-authentication), then a service ticket for kerberos.spn using that TGT. Threads from kerberos.threads. The KDC is the first DC in ad.host for this load generator.</stringProp>
@@ -162,7 +163,13 @@
           </elementProp>
           <stringProp name="classname">io.github.pcdae.adloadtest.common.PacingSampler</stringProp>
         </JavaSampler>
-        <hashTree/>
+        <hashTree>
+          <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+            <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). A child of the Pacing sampler, so it runs once per login attempt, before pacing; a timer at thread-group level would run before every sampler.</stringProp>
+            <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
+          </ConstantTimer>
+          <hashTree/>
+        </hashTree>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Kerberos TGT (AS)" enabled="true">
           <stringProp name="TestPlan.comments">KerberosTgtSampler: AS-REQ/AS-REP for the user, including the pre-authentication round trip, with no ticket cache. Leaves the TGT in a thread variable for the next sampler.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
@@ -211,11 +218,6 @@
           <stringProp name="classname">io.github.pcdae.adloadtest.kerberos.KerberosServiceTicketSampler</stringProp>
         </JavaSampler>
         <hashTree/>
-        <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
-          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
-          <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
-        </ConstantTimer>
-        <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Computers" enabled="true">
         <stringProp name="TestPlan.comments">Machine-account logons: computers getting a TGT and an LDAP service ticket, as at boot and for Group Policy. Accounts LTPC00001$... come from computers.csv. Threads from computer.threads (5 by default since 0.5.0; set 0 on a domain seeded before 0.3.0, which has no computer accounts).</stringProp>
@@ -258,7 +260,13 @@
           </elementProp>
           <stringProp name="classname">io.github.pcdae.adloadtest.common.PacingSampler</stringProp>
         </JavaSampler>
-        <hashTree/>
+        <hashTree>
+          <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+            <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). A child of the Pacing sampler, so it runs once per login attempt, before pacing; a timer at thread-group level would run before every sampler.</stringProp>
+            <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
+          </ConstantTimer>
+          <hashTree/>
+        </hashTree>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="Computer Kerberos TGT (AS)" enabled="true">
           <stringProp name="TestPlan.comments">KerberosTgtSampler for a computer account (LTPCnnnnn$).</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
@@ -307,11 +315,6 @@
           <stringProp name="classname">io.github.pcdae.adloadtest.kerberos.KerberosServiceTicketSampler</stringProp>
         </JavaSampler>
         <hashTree/>
-        <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
-          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
-          <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
-        </ConstantTimer>
-        <hashTree/>
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="NTLM" enabled="true">
         <stringProp name="TestPlan.comments">NTLMv2 logons: an SMB2 session setup with NTLMSSP against the thread's DC, then a tree connect and listing of smb.share. Threads from ntlm.threads.</stringProp>
@@ -354,7 +357,13 @@
           </elementProp>
           <stringProp name="classname">io.github.pcdae.adloadtest.common.PacingSampler</stringProp>
         </JavaSampler>
-        <hashTree/>
+        <hashTree>
+          <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
+            <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). A child of the Pacing sampler, so it runs once per login attempt, before pacing; a timer at thread-group level would run before every sampler.</stringProp>
+            <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
+          </ConstantTimer>
+          <hashTree/>
+        </hashTree>
         <JavaSampler guiclass="JavaTestSamplerGui" testclass="JavaSampler" testname="NTLM SMB session" enabled="true">
           <stringProp name="TestPlan.comments">NtlmSmbSampler: new jCIFS context per sample, SMB2 session setup with NTLMv2 against the thread's DC, tree connect and listing of smb.share. NT_STATUS logon-rejection codes count as rejections.</stringProp>
         <elementProp name="arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments">
@@ -383,11 +392,6 @@
         </elementProp>
           <stringProp name="classname">io.github.pcdae.adloadtest.ntlm.NtlmSmbSampler</stringProp>
         </JavaSampler>
-        <hashTree/>
-        <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think time" enabled="true">
-          <stringProp name="TestPlan.comments">think.ms milliseconds (default 0). JMeter applies a timer before every sampler in its scope, so this delay occurs before each sampler of the group, the Pacing sampler included.</stringProp>
-          <stringProp name="ConstantTimer.delay">${__P(think.ms,0)}</stringProp>
-        </ConstantTimer>
         <hashTree/>
       </hashTree>
       <BackendListener guiclass="BackendListenerGui" testclass="BackendListener" testname="Prometheus metrics" enabled="true">

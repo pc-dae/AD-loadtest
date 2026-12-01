@@ -85,8 +85,4 @@ images-push: ## Build multi-arch images and push to Docker Hub: make images-push
 
 # The README diagrams: Mermaid sources in docs/diagrams, rendered to docs/images with mermaid-cli in Docker.
 diagrams: ## Render docs/diagrams/*.mmd to PNGs in docs/images
-	for f in docs/diagrams/*.mmd; do \
-	  docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/docs":/data minlag/mermaid-cli -q \
-	    -i /data/diagrams/$$(basename $$f) -o /data/images/$$(basename $$f .mmd).png \
-	    -c /data/diagrams/config.json -b white -s 2; \
-	done
+	scripts/render-diagrams.sh

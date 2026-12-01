@@ -48,7 +48,7 @@ Each protocol has its own thread group in `jmeter/ad-auth.jmx`. Every thread gro
 | Computers | `computer.threads` | `computers.csv` | `computer` | `KerberosTgtSampler` ("Computer Kerberos TGT (AS)"), `KerberosServiceTicketSampler` ("Computer Kerberos service ticket (TGS)") |
 | NTLM | `ntlm.threads` | `users.csv` | `ntlm` | `NtlmSmbSampler` ("NTLM SMB session") |
 
-Both CSV files have the columns `username,password,authorised,profile,expect` and are shared by all threads (`shareMode.all`), recycling at the end of the file. Each thread group ends with a constant "Think time" timer (`think.ms`). The test plan also has one Backend Listener, "Prometheus metrics", which uses `PrometheusListener`.
+Both CSV files have the columns `username,password,authorised,profile,expect` and are shared by all threads (`shareMode.all`), recycling at the end of the file. Each thread group's Pacing sampler has a constant "Think time" timer (`think.ms`) as its child, so the pause happens once per login attempt. The test plan also has one Backend Listener, "Prometheus metrics", which uses `PrometheusListener`.
 
 The Computers thread group uses the same Kerberos samplers as the Kerberos group. Only the accounts differ: machine accounts such as `LTPC00001$`.
 

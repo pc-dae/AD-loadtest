@@ -345,7 +345,6 @@ docs/diagrams/, docs/images/               Mermaid diagram sources and the rende
 - **No authentication on the controller.** Publish it on loopback only (as Compose does), or put it behind an authenticating ingress.
 - **NTLM is tested over SMB**, not HTTP. Application-level NTLM/Negotiate to IIS arrives with phase 2.
 - **Computer logons use dedicated test accounts.** The requirements mention existing computer accounts, but a real machine's password is random and changes automatically, and resetting it breaks that machine's trust with the domain. The client needs to confirm that dedicated test computer accounts are acceptable, alongside the question on dedicated user accounts.
-- **Think time applies before every sampler.** The think-time timer sits at thread-group level, so JMeter applies `think.ms` before the pacing step and before each sampler, two or three times per login attempt. Use a rate rather than think time to shape load.
 - **LDAP binds are simple binds over TLS.** SASL/GSSAPI (Kerberos-authenticated LDAP) binds are not yet implemented.
 
 ## AWS

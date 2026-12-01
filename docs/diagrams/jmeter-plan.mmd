@@ -1,17 +1,21 @@
 flowchart TB
-  tp["Test plan: ad-auth.jmx<br/>properties from lab.properties / -J / -G"]
-  subgraph ldap["Thread group LDAP<br/>ldap.threads (5)"]
-    l0["CSV: users.csv"] --> l1["Pacing<br/>ldap.rate, ldap.iterations"] --> l2["LDAP bind<br/>LdapBindSampler"] --> l3["LDAP authz (group in chain)<br/>LdapAuthzSampler"] --> l4["Think time<br/>think.ms"]
+  tp["ad-auth.jmx<br/>settings from the profile, -J and -G"]
+  subgraph ldap["LDAP: ldap.threads"]
+    direction TB
+    l0["users.csv"] --> l1["Pacing<br/>+ think time"] --> l2["LDAP bind"] --> l3["LDAP authz<br/>(group in chain)"]
   end
-  subgraph krb["Thread group Kerberos<br/>kerberos.threads (5)"]
-    k0["CSV: users.csv"] --> k1["Pacing"] --> k2["Kerberos TGT (AS)<br/>KerberosTgtSampler"] --> k3["Kerberos service ticket (TGS)<br/>KerberosServiceTicketSampler"] --> k4["Think time"]
+  subgraph krb["Kerberos: kerberos.threads"]
+    direction TB
+    k0["users.csv"] --> k1["Pacing<br/>+ think time"] --> k2["Kerberos TGT (AS)"] --> k3["Kerberos service<br/>ticket (TGS)"]
   end
-  subgraph comp["Thread group Computers<br/>computer.threads (5)"]
-    c0["CSV: computers.csv<br/>LTPC00001$ ..."] --> c1["Pacing"] --> c2["Computer Kerberos TGT (AS)"] --> c3["Computer Kerberos service ticket (TGS)"] --> c4["Think time"]
+  subgraph comp["Computers: computer.threads"]
+    direction TB
+    c0["computers.csv<br/>LTPC00001$…"] --> c1["Pacing<br/>+ think time"] --> c2["Computer<br/>Kerberos TGT (AS)"] --> c3["Computer Kerberos<br/>service ticket (TGS)"]
   end
-  subgraph ntlm["Thread group NTLM<br/>ntlm.threads (5)"]
-    n0["CSV: users.csv"] --> n1["Pacing"] --> n2["NTLM SMB session<br/>NtlmSmbSampler"] --> n3["Think time"]
+  subgraph ntlm["NTLM: ntlm.threads"]
+    direction TB
+    n0["users.csv"] --> n1["Pacing<br/>+ think time"] --> n2["NTLM SMB session"]
   end
-  bl["Backend listener: Prometheus metrics<br/>PrometheusListener :9270"]
+  bl["Prometheus listener :9270<br/>(every sample)"]
   tp --> ldap & krb & comp & ntlm
-  ldap & krb & comp & ntlm -.every sample.-> bl
+  ldap & krb & comp & ntlm -.-> bl

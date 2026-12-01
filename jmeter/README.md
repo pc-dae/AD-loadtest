@@ -23,10 +23,10 @@ The plan has four thread groups, which run in parallel. Each group has `<protoco
 
 | Thread group | Threads | Data set | Samplers, in order | Timer |
 |---|---|---|---|---|
-| **LDAP** | `ldap.threads` | Test users (`users.csv`) | Pacing, `LDAP bind`, `LDAP authz (group in chain)` | Think time |
-| **Kerberos** | `kerberos.threads` | Test users (`users.csv`) | Pacing, `Kerberos TGT (AS)`, `Kerberos service ticket (TGS)` | Think time |
-| **Computers** | `computer.threads` | Test computers (`computers.csv`) | Pacing, `Computer Kerberos TGT (AS)`, `Computer Kerberos service ticket (TGS)` | Think time |
-| **NTLM** | `ntlm.threads` | Test users (`users.csv`) | Pacing, `NTLM SMB session` | Think time |
+| **LDAP** | `ldap.threads` | Test users (`users.csv`) | Pacing (with Think time), `LDAP bind`, `LDAP authz (group in chain)` | |
+| **Kerberos** | `kerberos.threads` | Test users (`users.csv`) | Pacing (with Think time), `Kerberos TGT (AS)`, `Kerberos service ticket (TGS)` | |
+| **Computers** | `computer.threads` | Test computers (`computers.csv`) | Pacing (with Think time), `Computer Kerberos TGT (AS)`, `Computer Kerberos service ticket (TGS)` | |
+| **NTLM** | `ntlm.threads` | Test users (`users.csv`) | Pacing (with Think time), `NTLM SMB session` | |
 
 At plan level there's one listener, a **Prometheus metrics** backend listener.
 
@@ -42,7 +42,7 @@ At plan level there's one listener, a **Prometheus metrics** backend listener.
 | `Kerberos service ticket (TGS)` | `kerberos.KerberosServiceTicketSampler` | TGS-REQ for `kerberos.spn` using that TGT, then builds the AP-REQ without sending it. AD assembles the PAC (group memberships) at this step |
 | `Computer Kerberos …` | the same two Kerberos samplers | The same steps with a computer account (`LTPC00001$`…), as a machine does at boot and for Group Policy |
 | `NTLM SMB session` | `ntlm.NtlmSmbSampler` | A new jCIFS context, an SMB2 session setup with NTLMSSP (NTLMv2), then a tree connect and listing of `smb.share` |
-| Think time | JMeter Constant Timer | Waits `think.ms` milliseconds. JMeter applies a timer before **every** sampler in its scope, Pacing included, so the delay occurs several times per attempt |
+| Think time | JMeter Constant Timer | Waits `think.ms` milliseconds once per login attempt, before the Pacing step. It is a child of the Pacing sampler because JMeter runs a timer before **every** sampler in its scope; at thread-group level it ran two or three times per attempt (before 0.5.2) |
 | Prometheus metrics | `metrics.PrometheusListener` | Serves live results on `prometheus.port` while the run is in progress. It stays up for `prometheus.lingerMs` after the end so Prometheus can collect the final counts |
 
 Each sample uses a fresh connection or context, so every login reaches the DC.

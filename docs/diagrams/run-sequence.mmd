@@ -1,36 +1,25 @@
 sequenceDiagram
   autonumber
-  actor U as User
-  participant UI as React UI
-  participant API as Micronaut API
-  participant RM as RunManager
+  actor U as Browser
+  participant API as Controller
   participant DB as PostgreSQL
-  participant J as JMeter (controller)
-  participant G as JMeter servers (optional)
-  participant DC as Domain controllers
+  participant J as JMeter
+  participant DC as DCs
   participant P as Prometheus
-  U->>UI: fill in run form, Start
-  UI->>API: POST /api/runs (form fields)
-  API->>API: RunRequest.fromForm: validate,<br/>split threads/rate/attempts per generator
-  API->>RM: start(request)
-  RM->>DB: store run (started)
-  RM->>J: jmeter -n -t ad-auth.jmx -q profile -J... (or -R hosts -G...)
-  opt distributed run
-    J->>G: send plan and properties
+  U->>API: POST /api/runs
+  API->>API: validate,<br/>split load
+  API->>DB: record run
+  API->>J: start JMeter<br/>(profile + settings)
+  loop each attempt, each thread
+    J->>J: think time,<br/>pacing
+    J->>DC: login attempt
+    DC-->>J: accepted /<br/>rejected
   end
-  loop each iteration, per thread
-    J->>J: Pacing sampler (rate, attempts)
-    J->>DC: login attempt (LDAP bind+authz / Kerberos AS+TGS / NTLM SMB)
-    DC-->>J: success, or expected/unexpected failure code
-  end
-  P->>J: scrape :9270 live results, :9271 JVM
-  UI->>API: GET /api/status (polling)
-  API-->>UI: live stats + console tail
-  J->>J: duration or attempts reached:<br/>write results.jtl + HTML report
-  RM->>RM: process exits
-  RM->>DB: per-transaction stats (report/statistics.json)
-  RM->>P: query DC + worker resource use over steady state
-  RM->>DB: store resource use, mark finished
-  U->>UI: Run history / Compare runs
-  UI->>API: GET /api/runs, /api/compare?a=&b=
+  P->>J: scrape live<br/>metrics
+  U->>API: GET /api/status<br/>every 2 s
+  J->>J: end: results.jtl,<br/>HTML report
+  API->>DB: statistics
+  API->>P: resource use
+  API->>DB: resource use,<br/>finished
+  U->>API: GET /api/runs,<br/>/api/compare
   API->>DB: read

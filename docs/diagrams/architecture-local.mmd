@@ -1,30 +1,23 @@
 %% Docker Compose lab: make up (and make up-distributed for gen1/gen2)
-flowchart LR
+flowchart TB
   user([Browser])
-  subgraph compose["Docker Compose network &quot;lab&quot;"]
+  subgraph ctl["controller container :8080"]
+    direction TB
+    ui["React UI"] --> api["Micronaut API<br/>RunManager"] -->|starts| jm["JMeter<br/>ad-auth.jmx + samplers"]
+  end
+  gens["gen1 / gen2<br/>JMeter servers<br/>(make up-distributed)"]
+  pg[("PostgreSQL<br/>runs and results")]
+  dc["dc1.lab.local<br/>Samba 4 AD DC"]
+  subgraph mon["Monitoring"]
     direction LR
-    subgraph ctl["controller container :8080"]
-      ui["React UI"]
-      api["Micronaut API<br/>RunManager"]
-      jm["JMeter 5.6.3<br/>ad-auth.jmx + samplers"]
-      ui --> api -->|starts process| jm
-    end
-    gens["gen1 / gen2<br/>JMeter servers<br/>(profile: distributed)"]
-    pg[("PostgreSQL<br/>runs, results,<br/>resource use")]
-    dc["dc1.lab.local<br/>Samba 4 AD DC"]
-    prom["Prometheus"]
-    graf["Grafana<br/>:3000"]
-    tel["Telegraf<br/>Docker stats :9273"]
+    tel["Telegraf :9273<br/>DC container<br/>CPU and memory"] --> prom["Prometheus"] --> graf["Grafana :3000"]
   end
   user --> ui
-  user -.embedded dashboard.-> graf
+  user -.->|embedded| graf
   api <--> pg
-  jm -->|"-R / -G: plan + properties"| gens
-  jm -->|"LDAP(S), Kerberos, SMB/NTLM"| dc
-  gens -->|"LDAP(S), Kerberos, SMB/NTLM"| dc
-  prom -->|"scrape :9270 results<br/>:9271 worker JVM"| jm
-  prom -->|scrape :9271| gens
-  prom -->|scrape| tel
-  tel -.reads container CPU/mem.-> dc
-  graf -->|queries| prom
-  api -->|"end of run: resource use<br/>over steady state"| prom
+  jm -->|"plan + settings"| gens
+  jm -->|"LDAP(S), Kerberos,<br/>SMB/NTLM"| dc
+  gens -->|"LDAP(S), Kerberos,<br/>SMB/NTLM"| dc
+  jm -->|":9270 results<br/>:9271 JVM"| prom
+  gens -->|":9270 :9271"| prom
+  api -.->|"end of run:<br/>resource use"| prom

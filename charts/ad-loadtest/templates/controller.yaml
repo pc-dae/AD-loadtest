@@ -17,12 +17,12 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
-    # Scraped by Prometheus: live results while a run is in progress, and the local JMeter's JVM.
-    - { name: jmeter-metrics, port: 9270, targetPort: 9270 }
-    - { name: worker-metrics, port: 9271, targetPort: 9271 }
       {{- if and (eq .Values.controller.service.type "NodePort") .Values.controller.service.nodePort }}
       nodePort: {{ .Values.controller.service.nodePort }}
       {{- end }}
+    # Scraped by Prometheus: live results while a run is in progress, and the local JMeter's JVM.
+    - { name: jmeter-metrics, port: 9270, targetPort: 9270 }
+    - { name: worker-metrics, port: 9271, targetPort: 9271 }
 ---
 {{- /* JMeter results and HTML reports for every run (results/<run id>), kept across restarts. */}}
 apiVersion: v1

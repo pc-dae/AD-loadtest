@@ -22,7 +22,9 @@ Edit the `.mmd` file, then render it again:
 make diagrams
 ```
 
-This runs the `minlag/mermaid-cli` image in Docker, so nothing needs installing, and writes every PNG at twice the normal scale on a white background. Shared settings are in `diagrams/config.json`. GitHub also renders Mermaid directly, so you can preview a change by pasting the source into a ```` ```mermaid ```` block.
+This runs `scripts/render-diagrams.sh`, which uses the `minlag/mermaid-cli` image in Docker, so nothing needs installing. Each diagram is rendered once as SVG to find its natural size, then as a PNG at twice that size on a white background. Without that step mermaid-cli shrinks wide diagrams to fit its page and the text becomes unreadable. Shared settings, including the 18px font, are in `diagrams/config.json`.
+
+Keep diagrams top-to-bottom and about 1,000 px wide or less at natural size: GitHub scales images down to the README column, so a wider diagram has smaller text. GitHub also renders Mermaid directly, so you can preview a change by pasting the source into a ```` ```mermaid ```` block.
 
 Keep the diagrams in step with the code: they describe AD-loadtest 0.5.0.
 

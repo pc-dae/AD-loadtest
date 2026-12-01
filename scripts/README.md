@@ -41,6 +41,10 @@ Edit the script and re-run it instead of editing the JSON. Commit both files. Yo
 
 After the change is deployed, the chart's Grafana pod restarts because of a checksum annotation on the dashboards. Compose's Grafana picks up the changed file from its mount.
 
+## `render-diagrams.sh`
+
+Renders the Mermaid diagrams in `docs/diagrams/*.mmd` to PNGs in `docs/images`, using the `minlag/mermaid-cli` image in Docker. Run it with `make diagrams` after editing a diagram. It renders each one as SVG first to read its natural size, then as a PNG at twice that size, so text stays the same size relative to the diagram. See [docs/README.md](../docs/README.md).
+
 ---
 
 ## Document Provenance

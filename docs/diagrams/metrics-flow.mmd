@@ -1,24 +1,25 @@
-flowchart LR
-  subgraph gen["Each load generator (JVM)"]
-    s["Samplers<br/>one sample per step"] --> l["PrometheusListener<br/>:9270 /metrics<br/>samples, errors by code,<br/>response-time histogram,<br/>active threads, adlt_run_info"]
-    w["WorkerMetrics<br/>:9271 /metrics<br/>process CPU and memory"]
+flowchart TB
+  subgraph gen["Each load generator"]
+    direction LR
+    s["Samplers"] --> l["PrometheusListener :9270<br/>samples, errors by code,<br/>response times, threads"]
+    w["WorkerMetrics :9271<br/>process CPU and memory"]
   end
   subgraph dcs["Domain controllers"]
-    win["Windows DC<br/>Telegraf :9273<br/>CPU, LSASS, NTDS, Kerberos,<br/>NTLM, Netlogon counters"]
-    samba["Samba DC container<br/>Telegraf Docker (Compose)<br/>or cAdvisor (Kubernetes)"]
+    direction LR
+    win["Windows DC<br/>Telegraf :9273<br/>performance counters"]
+    samba["Samba DC container<br/>Telegraf (Compose)<br/>or cAdvisor (Kubernetes)"]
   end
-  jtl["results.jtl + HTML report<br/>(controller JMeter collects<br/>every generator's samples)"]
-  s --> jtl
   p[("Prometheus")]
-  g["Grafana dashboard<br/>panels + run annotations"]
-  c["Controller<br/>end of run"]
+  g["Grafana<br/>dashboard"]
+  jtl["results.jtl + HTML report<br/>(controller's JMeter collects<br/>every generator's samples)"]
+  c["Controller,<br/>end of run"]
   db[("PostgreSQL")]
+  ui["React UI<br/>history, compare"]
   l --> p
   w --> p
-  win --> p
-  samba --> p
+  dcs --> p
+  s --> jtl
   p --> g
-  jtl -->|statistics.json: exact percentiles| c
-  p -->|steady-state averages| c
-  c --> db
-  db -->|run history, compare| ui["React UI"]
+  jtl -->|"exact statistics"| c
+  p -->|"steady-state averages"| c
+  c --> db --> ui
