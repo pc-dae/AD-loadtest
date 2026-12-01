@@ -13,10 +13,12 @@ $Netbios = '${netbios_name}'
 $Dc1Ip = '${dc1_ip}'
 $AdminPassword = ConvertTo-SecureString '${admin_password}' -AsPlainText -Force
 
+# Restart in 30 seconds rather than now, so EC2Launch records that the user data finished before Windows
+# restarts. Restarting immediately can stop it first, then it skips the user data at the next boot
 if ($env:COMPUTERNAME -ne $ComputerName) {
     Set-LocalUser -Name Administrator -Password $AdminPassword
     Rename-Computer -NewName $ComputerName -Force
-    Restart-Computer -Force
+    shutdown.exe /r /t 30 /c "ad-loadtest set-up"
     exit
 }
 
@@ -44,6 +46,6 @@ Install-WindowsFeature AD-Domain-Services -IncludeManagementTools | Out-Null
 $credential = New-Object System.Management.Automation.PSCredential("$Netbios\Administrator", $AdminPassword)
 Install-ADDSDomainController -DomainName $DomainName -Credential $credential -InstallDns `
     -SafeModeAdministratorPassword $AdminPassword -Force -NoRebootOnCompletion
-Restart-Computer -Force
+shutdown.exe /r /t 30 /c "ad-loadtest set-up"
 </powershell>
 <persist>true</persist>

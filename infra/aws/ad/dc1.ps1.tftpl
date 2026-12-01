@@ -25,11 +25,13 @@ $NestDepth = ${nest_depth}
 $ComputerCount = ${computer_count}
 $SeededMarker = 'C:\ad-loadtest-seeded.txt'
 
+# Restart in 30 seconds rather than now, so EC2Launch records that the user data finished before Windows
+# restarts. Restarting immediately can stop it first, then it skips the user data at the next boot
 if ($env:COMPUTERNAME -ne $ComputerName) {
     # The local Administrator becomes the domain Administrator when the forest is created.
     Set-LocalUser -Name Administrator -Password $AdminPassword
     Rename-Computer -NewName $ComputerName -Force
-    Restart-Computer -Force
+    shutdown.exe /r /t 30 /c "ad-loadtest set-up"
     exit
 }
 
@@ -38,7 +40,7 @@ if ((Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
     Install-WindowsFeature AD-Domain-Services -IncludeManagementTools | Out-Null
     Install-ADDSForest -DomainName $DomainName -DomainNetbiosName $Netbios `
         -SafeModeAdministratorPassword $AdminPassword -InstallDns -Force -NoRebootOnCompletion
-    Restart-Computer -Force
+    shutdown.exe /r /t 30 /c "ad-loadtest set-up"
     exit
 }
 
