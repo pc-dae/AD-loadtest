@@ -95,6 +95,31 @@ resource "aws_security_group" "dc" {
   }
 }
 
+# Systems Manager access, so the DCs can be reached without public access: Session Manager shells, e.g. to read
+# C:\ad-loadtest-setup.log, and port forwarding for RDP, see bin/aws-dc.sh. The name must be <cluster>-ec2-*, the
+# tofu-controller runner's role can only create those, see mac-k8s terraform/aws/eks/tf-runner.tf
+resource "aws_iam_role" "dc" {
+  name = "${var.eks_cluster_name}-ec2-ad-dc"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "dc_ssm" {
+  role       = aws_iam_role.dc.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "dc" {
+  name = "${var.eks_cluster_name}-ec2-ad-dc"
+  role = aws_iam_role.dc.name
+}
+
 resource "aws_instance" "dc" {
   count                  = var.dc_count
   ami                    = data.aws_ami.windows.id
@@ -102,6 +127,8 @@ resource "aws_instance" "dc" {
   subnet_id              = data.aws_subnet.dc[count.index].id
   private_ip             = local.dc_ips[count.index]
   vpc_security_group_ids = [aws_security_group.dc.id]
+  # Added to existing DCs in place, it doesn't replace them
+  iam_instance_profile = aws_iam_instance_profile.dc.name
 
   user_data = templatefile(count.index == 0 ? "${path.module}/dc1.ps1.tftpl" : "${path.module}/dc-replica.ps1.tftpl", {
     computer_name      = "DC${count.index + 1}"

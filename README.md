@@ -284,7 +284,7 @@ docker/jmeter/                             JMeter 5.6.3 image (multi-stage; buil
 charts/ad-loadtest/                        Helm chart deployed by aws-ad-loadtest (kind and EKS); dashboards/ holds the Grafana dashboard
 infra/aws/ad/                              Terraform: Windows Server domain controllers in the EKS VPC
 infra/aws/flux/                            tofu-controller Terraform object and secret copy, applied from aws-ad-loadtest
-bin/                                       aws-status.sh, aws-teardown.sh
+bin/                                       aws-status.sh, aws-dc.sh, aws-teardown.sh
 scripts/gen_dashboard.py                   Generates the Grafana dashboard JSON
 docker/grafana/, docker/prometheus/, docker/telegraf/   Compose-mode Grafana, Prometheus and container metrics
 ```
@@ -311,8 +311,9 @@ The cluster lifecycle is managed from the config repository [pc-dae-gitops/aws-a
 |---|---|---|
 | `charts/ad-loadtest` | the apps ResourceSet, on kind and on EKS | The load tester. On EKS it runs with `samba.enabled=false`, `secrets.existingSecret=ad-loadtest-ad`, `dc.hostsSecretKey=dc_ips` (all DCs, from Terraform) and `dcMetrics.enabled=true` |
 | `infra/aws/flux` | `ad-loadtest-infra` Kustomization on EKS | The tofu-controller `Terraform` object, plus a ResourceSet that copies the domain passwords into the app's namespace |
-| `infra/aws/ad` | tofu-controller | Windows Server 2022 domain controllers in the EKS VPC's private subnets: no public access, fixed IPs, AD ports open only to the VPC |
+| `infra/aws/ad` | tofu-controller | Windows Server 2022 domain controllers in the EKS VPC's private subnets: no public access, fixed IPs, AD ports open only to the VPC, reachable through Systems Manager |
 | `bin/aws-status.sh` | you | What's running in the account and roughly what it costs |
+| `bin/aws-dc.sh` | you | Reaches a domain controller through Systems Manager: its set-up log (`log`), a PowerShell session (`shell`) or RDP port forwarding (`rdp`) |
 | `bin/aws-teardown.sh` | you | Destroys the domain controllers. Run it **before** `eks-teardown.sh` |
 
 ### What the domain controllers do
