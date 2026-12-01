@@ -20,10 +20,10 @@ class RunRequestTest {
     }
 
     @Test
-    void defaultsGiveFiveThreadsPerUserProtocolAndNoComputers() {
+    void defaultsGiveFiveThreadsPerProtocol() {
         Map<String, String> p = RunRequest.fromForm(form(), 0).jmeterProperties();
         assertEquals("5", p.get("ldap.threads"));
-        assertEquals("0", p.get("computer.threads"));
+        assertEquals("5", p.get("computer.threads"));
         assertEquals("1", p.get("generator.count"));
         assertFalse(p.containsKey("ad.host"));
     }
@@ -40,10 +40,11 @@ class RunRequestTest {
 
     @Test
     void threadsAreSplitBetweenGenerators() {
-        Map<String, String> p = RunRequest.fromForm(form("ldapThreads", "8", "kerberosThreads", "4", "ntlmThreads", "0",
+        Map<String, String> p = RunRequest.fromForm(form("ldapThreads", "8", "kerberosThreads", "4", "ntlmThreads", "0", "computerThreads", "2",
                 "generators", "2"), 3).jmeterProperties();
         assertEquals("4", p.get("ldap.threads"));
         assertEquals("2", p.get("kerberos.threads"));
+        assertEquals("1", p.get("computer.threads"));
         assertEquals("2", p.get("generator.count"));
     }
 
@@ -54,12 +55,12 @@ class RunRequestTest {
 
     @Test
     void rejectsInvalidInput() {
-        assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("ldapThreads", "3", "generators", "2"), 2));
+        assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("ldapThreads", "3", "computerThreads", "2", "generators", "2"), 2));
         assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("label", "<script>"), 0));
         assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("targetHosts", "dc1;rm -rf"), 0));
         assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("profile", "../etc/passwd"), 0));
         assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(form("badPasswordPct", "101"), 0));
         assertThrows(IllegalArgumentException.class, () -> RunRequest.fromForm(
-                form("ldapThreads", "0", "kerberosThreads", "0", "ntlmThreads", "0"), 0));
+                form("ldapThreads", "0", "kerberosThreads", "0", "ntlmThreads", "0", "computerThreads", "0"), 0));
     }
 }

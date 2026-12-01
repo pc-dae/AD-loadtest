@@ -209,7 +209,7 @@
       </hashTree>
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Computers" enabled="true">
         <stringProp name="TestPlan.comments">Machine-account logons: computers getting a TGT and an LDAP service ticket, as at boot and for Group Policy.</stringProp>
-        <stringProp name="ThreadGroup.num_threads">${__P(computer.threads,0)}</stringProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(computer.threads,5)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${__P(rampup,10)}</stringProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>

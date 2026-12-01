@@ -22,7 +22,7 @@ It runs in three ways, all from the same images and test plan:
 | `Kerberos TGT (AS)` | Kerberos | AS-REQ/AS-REP including the pre-authentication round trip | TGT issued |
 | `Kerberos service ticket (TGS)` | Kerberos | TGS-REQ for `kerberos.spn` using that TGT, then builds the AP-REQ (this is where AD assembles the PAC with group memberships) | Service ticket issued |
 | `NTLM SMB session` | NTLMv2 over SMB2 | Session setup with NTLMSSP, tree connect and listing of `netlogon` on the DC | Session established |
-| `Computer Kerberos TGT (AS)` / `… service ticket (TGS)` | Kerberos | The same two steps with a **computer account** (`LTPC00001$`…, from `computers.csv`), as a machine does at boot and for Group Policy. Off by default | TGT and ticket issued |
+| `Computer Kerberos TGT (AS)` / `… service ticket (TGS)` | Kerberos | The same two steps with a **computer account** (`LTPC00001$`…, from `computers.csv`), as a machine does at boot and for Group Policy. The requirements ask for both user and computer accounts, so it runs by default | TGT and ticket issued |
 
 One iteration of a protocol's thread group is one **login attempt**: LDAP bind + group check, Kerberos TGT + service ticket, one NTLM session, or one computer logon. Rates and attempt totals count these.
 
@@ -135,7 +135,7 @@ Each run writes `results/<run id>/results.jtl`, `jmeter.log` and a JMeter HTML r
 | `make clean` | Stop and delete the domain, metrics and results |
 | `make logs` | Follow the DC log |
 
-Setting a protocol's threads to `0` disables it, for example `make test NTLM_THREADS=0`. Other settings go in `EXTRA`, for example `make test EXTRA="-Jkerberos.rate=33.4 -Jkerberos.iterations=10000 -JbadPassword.percent=5 -Jcomputer.threads=2"`.
+Setting a protocol's threads to `0` disables it, for example `make test NTLM_THREADS=0`. Other settings go in `EXTRA`, for example `make test EXTRA="-Jkerberos.rate=33.4 -Jkerberos.iterations=10000 -JbadPassword.percent=5"`. Computer logons use `COMPUTER_THREADS`, for example `make test COMPUTER_THREADS=0`.
 
 ## Load shape, failure tests and multiple DCs
 
@@ -245,6 +245,8 @@ The users CSV has the columns `username,password,authorised,profile,expect`:
 - Authorisation means being in the group (directly or nested) **and** enabled **and** not expired, the same check an application should make.
 - Samples for the four bold profiles are labelled separately, e.g. `LDAP bind [heavy]`, so the dashboard shows their effect. They keep their test's colour, with a dashed or dotted line for the profile. Set `label.byProfile=false` to merge them.
 
+Computer accounts `LTPC00001$`… (100 by default) share the users' password and are written to `computers.csv`. Domains seeded before 0.3.0 have none, so the computer logons fail until the domain is reseeded (`make clean` locally, or a new DC1 in AWS), or until you set the computer threads to `0`.
+
 Change the sizes with `SEED_USERS`, `ROLE_GROUPS` and `NEST_DEPTH` (Compose), `users.count`, `users.roleGroups` and `users.nestDepth` (chart), or `ad_user_count`, `ad_role_groups` and `ad_nest_depth` (AWS).
 
 Lockout, password expiry and complexity are disabled in the lab domain. Lab passwords default to the values in `docker-compose.yml` and can be overridden with `ADMIN_PASSWORD` and `TEST_USER_PASSWORD`. **They are for a throwaway lab only.**
@@ -301,6 +303,7 @@ docker/grafana/, docker/prometheus/, docker/telegraf/   Compose-mode Grafana, Pr
 - **NTLM is Java, not Windows SSPI.** See [Technology stack](#technology-stack).
 - **No authentication on the controller.** Publish it on loopback only (as Compose does), or put it behind an authenticating ingress.
 - **NTLM is tested over SMB**, not HTTP. Application-level NTLM/Negotiate to IIS arrives with phase 2.
+- **Computer logons use dedicated test accounts.** The requirements mention existing computer accounts, but a real machine's password is random and changes automatically, and resetting it breaks that machine's trust with the domain. The client needs to confirm that dedicated test computer accounts are acceptable, alongside the question on dedicated user accounts.
 - **LDAP binds are simple binds over TLS.** SASL/GSSAPI (Kerberos-authenticated LDAP) binds are not yet implemented.
 
 ## AWS

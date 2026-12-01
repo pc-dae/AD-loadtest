@@ -25,7 +25,7 @@ public record RunRequest(String profile, String label, int duration, int rampup,
     }
 
     private static final String[][] PROTOCOLS = {
-        {"ldap", "LDAP", "5"}, {"kerberos", "Kerberos", "5"}, {"ntlm", "NTLM", "5"}, {"computer", "Computers", "0"},
+        {"ldap", "LDAP", "5"}, {"kerberos", "Kerberos", "5"}, {"ntlm", "NTLM", "5"}, {"computer", "Computers", "5"},
     };
 
     /** @param maxGenerators remote load generators available; 0 = JMeter runs in the controller */

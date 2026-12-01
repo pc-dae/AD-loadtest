@@ -1,11 +1,12 @@
 # Local lab workflow. Override any load setting on the command line, e.g.
-#   make test DURATION=300 LDAP_THREADS=20 KERBEROS_THREADS=20 NTLM_THREADS=10
+#   make test DURATION=300 LDAP_THREADS=20 KERBEROS_THREADS=20 NTLM_THREADS=10 COMPUTER_THREADS=10
 PROPS            ?= lab.properties
 DURATION         ?= 120
 RAMPUP           ?= 10
 LDAP_THREADS     ?= 5
 KERBEROS_THREADS ?= 5
 NTLM_THREADS     ?= 5
+COMPUTER_THREADS ?= 5
 RUN_ID           ?= $(shell date +%Y%m%d-%H%M%S)
 EXTRA            ?=
 
@@ -34,13 +35,13 @@ test: ## Run the JMeter plan headless from the command line; results and HTML re
 	$(COMPOSE) build controller
 	$(COMPOSE) run --rm --use-aliases jmeter -n -t /config/ad-auth.jmx -q /config/$(PROPS) \
 	  -Jduration=$(DURATION) -Jrampup=$(RAMPUP) \
-	  -Jldap.threads=$(LDAP_THREADS) -Jkerberos.threads=$(KERBEROS_THREADS) -Jntlm.threads=$(NTLM_THREADS) \
+	  -Jldap.threads=$(LDAP_THREADS) -Jkerberos.threads=$(KERBEROS_THREADS) -Jntlm.threads=$(NTLM_THREADS) -Jcomputer.threads=$(COMPUTER_THREADS) \
 	  $(EXTRA) \
 	  -l /results/$(RUN_ID)/results.jtl -j /results/$(RUN_ID)/jmeter.log -e -o /results/$(RUN_ID)/report
 	@echo "Report: results/$(RUN_ID)/report/index.html"
 
 smoke: ## 30-second sanity run with 1 thread per protocol
-	$(MAKE) test DURATION=30 RAMPUP=1 LDAP_THREADS=1 KERBEROS_THREADS=1 NTLM_THREADS=1
+	$(MAKE) test DURATION=30 RAMPUP=1 LDAP_THREADS=1 KERBEROS_THREADS=1 NTLM_THREADS=1 COMPUTER_THREADS=1
 
 dashboard: ## Open Grafana
 	open http://localhost:3000/d/ad-loadtest

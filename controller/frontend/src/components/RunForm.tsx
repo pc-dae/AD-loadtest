@@ -16,7 +16,7 @@ const DEFAULT_LOAD: Load = {
   ldap: { threads: 5, rate: 0, attempts: 0 },
   kerberos: { threads: 5, rate: 0, attempts: 0 },
   ntlm: { threads: 5, rate: 0, attempts: 0 },
-  computer: { threads: 0, rate: 0, attempts: 0 },
+  computer: { threads: 5, rate: 0, attempts: 0 },
 };
 
 /** Plain-language check of the load: how long the attempts take at the target rate. */

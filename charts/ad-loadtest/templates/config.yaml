@@ -26,7 +26,7 @@ data:
     ldap.threads=5
     kerberos.threads=5
     ntlm.threads=5
-    computer.threads=0
+    computer.threads=5
     rampup=10
     duration=120
     think.ms=0
